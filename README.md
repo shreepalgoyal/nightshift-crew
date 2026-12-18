@@ -12,6 +12,21 @@ Built for the **[Night Shift hackathon](https://www.wemakedevs.org/hackathons/ni
 
 ---
 
+## Who this is for (and evidence the backlog is real)
+
+The user is a maintainer of a small public repository who has a SonarQube backlog and no nights to spend on it. That is not a hypothetical: maintainers describe this exact backlog in public, and the pattern is always the same — new-code gates keep `main` clean-ish while the existing backlog never gets touched.
+
+| Evidence | What it shows |
+|---|---|
+| [Azure/azure-sdk-for-java #31340](https://github.com/Azure/azure-sdk-for-java/issues/31340) — open since Oct 2022 | "Now there are 331 code smells"; the reporter estimates ~7 developer-days, and later a contributor fixes 10 by hand in a day. |
+| [scottschreckengaust/e2e-ministack #170](https://github.com/scottschreckengaust/e2e-ministack/issues/170) | A tracked backlog of 24 SonarQube findings that has to be cleared before the project can turn its report-only scan into an enforcing gate. |
+| [visions-of-shuyi ADR-0071](https://github.com/ibasho-corp/visions-of-shuyi/blob/main/docs/adr/0071-sonar-backlog-becomes-batched-github-issues.md) | "Its quality gate grades new code only, so what is already on `main` is never looked at" — 51 open findings, all code smells, turned into batched issues. |
+| [Sonar: how we cleared our backlog](https://www.sonarsource.com/blog/how-we-cleared-our-backlog-with-sonarqube-remediation-agent) | Sonar's own team: "the backlog grows"; the hard part is not writing a fix, it is **proving** the fix is right. 2,447 issues needed per-fix verification. |
+
+That last point is the design thesis here: a fix is only worth a maintainer's morning if it arrives with proof. Every Night Shift PR carries a characterization test, a passing test run, and a re-queried SonarQube gate — see [`docs/PROOF_CARRYING_FIXES.md`](./docs/PROOF_CARRYING_FIXES.md).
+
+---
+
 ## How it works
 
 ```text
@@ -52,6 +67,16 @@ Built for the **[Night Shift hackathon](https://www.wemakedevs.org/hackathons/ni
 | **Scribe** | Opens the PR with `gh` (idempotent on retry), records every result atomically, and renders `MORNING_REPORT.md` plus optional Slack/Discord notifications. | `src/tools/gitops.ts`, `src/report.ts` |
 
 Every step of the per-issue workflow is an **Omega tool step** or **agent step**. Each step is idempotent so a crash-and-resume never repeats finished work or opens duplicate PRs.
+
+### Why the Warden is the clock, not `omega durable-task`
+
+Omega's own docs say the quiet part out loud: *"nothing in the open-source packages runs schedules on a clock — cron, a systemd timer or your platform's scheduler calls these commands."* Something has to own the night, so the Warden is that clock. The split is deliberate:
+
+- **The unit of work is a workflow, not a single agent run.** Omega's durability table maps "a graph of fixed steps" to **workflow checkpoints**, which is exactly what each issue is (`prepare_branch → tirion_fix → diff → review → commit → verify → publish`). `omega durable-task` queues an *agent spec*, which cannot express that graph.
+- **The budget is global, not per run.** `NIGHTSHIFT_MAX_PRS` and the PR budget have to hold across every issue in the night, and two shifts must never race on one working copy. A per-run queue worker cannot enforce either; the Warden's lock and budget can.
+- **The schedule file is the same shape as recipe 41.** `nightly.schedule.json` holds `scheduleId`, `taskId`, `intervalMs` and `lastRunAt`; a tick is due when `lastRunAt + intervalMs` has passed, and the epoch is the UTC night, so a repeated or late tick cannot start the same night twice.
+
+In one sentence for a judge: *Omega deliberately leaves the clock to cron; the Warden is that cron, and every unit it starts is an Omega checkpointed workflow.*
 
 ### Why this hits the top rung of the Good / Better / Best ladder
 
@@ -99,20 +124,23 @@ The second run logs `issue.resume` with the superstep and `next: ["verify"]`, fi
 npm install
 cp .env.example .env      # fill in for live runs; the demo needs nothing
 npm run demo              # offline mock night → ./.demo (no model, git, GitHub or SonarQube calls)
-npm test                  # 91 unit/integration tests, includes the real kill-and-resume test
+npm test                  # 112 unit/integration tests, includes the real kill-and-resume test
 npm run test:coverage     # also writes coverage/lcov.info for SonarQube
 ```
 
 ### Going live (one paid API key for both tools)
 
 1. **Create a public GitHub repo** and push this project to `main`.
-2. **SonarQube Cloud**: sign up with GitHub at <https://sonarcloud.io>, import the repo, leave the quality gate on the default **Sonar way**. Copy the project key and organization key into `.env` (`SONAR_PROJECT_KEY`, `SONAR_ORGANIZATION`) and `sonar-project.properties`, generate a token (`My Account → Security → Generate Tokens`) into `SONAR_TOKEN`.
-3. **GitHub Actions secret**: add `SONAR_TOKEN` under *Settings → Secrets and variables → Actions*. The workflow in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) runs typecheck, tests with coverage, the SonarQube scan, and the quality-gate check on every push. Pushes to fix branches therefore produce a branch gate result for the crew to poll.
-4. **Model key**: put `OPENROUTER_API_KEY` (or `OPENAI_API_KEY`, matching `OMEGA_MODEL=vendor:model`) in `.env`. Configure the same provider once for Tirion:
+2. **SonarQube Cloud — pick the OSS plan.** Sign up with GitHub at <https://sonarcloud.io>, then create the organization and choose **"Get SonarQube for OSS"** (not "Select free"). The free plan analyzes only the main branch; the OSS plan is free for public repositories and enables **branch analysis and pull-request analysis**, which this crew depends on. Leave the quality gate on the default **Sonar way** — do not edit or weaken it.
+3. **Turn Automatic Analysis off.** In the project: *Administration → Analysis Method → Automatic Analysis* **off**. CI-based analysis and Automatic Analysis cannot both run on the same project. Then copy the project key and organization key into `.env` (`SONAR_PROJECT_KEY`, `SONAR_ORGANIZATION`) and `sonar-project.properties`, and generate a **project-scoped** token (*Project → Administration → Security*) into `SONAR_TOKEN`.
+4. **GitHub Actions secret**: add `SONAR_TOKEN` under *Settings → Secrets and variables → Actions*. The workflow in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) runs typecheck, tests with coverage, the SonarQube scan, and the quality-gate check on every push. Pushes to fix branches therefore produce a branch gate result for the crew to poll.
+
+   **Prove branch analysis works before a long run:** push a throwaway branch, let CI scan it, then check `GET /api/project_branches/list?project=<key>` (or open the project's *Branches* view). If the branch is listed, `waitForGate(branch)` will work. If it is not, use the draft-PR fallback: open the PR first and read the gate with `pullRequest=<PR key>`.
+5. **Model key**: put `OPENROUTER_API_KEY` (or `OPENAI_API_KEY`, matching `OMEGA_MODEL=vendor:model`) in `.env`. Configure the same provider once for Tirion:
    ```bash
    tirion auth set openrouter --value "$OPENROUTER_API_KEY"
    ```
-5. **Check everything without spending tokens**:
+6. **Check everything without spending tokens**:
    ```bash
    npm run doctor
    ```
@@ -124,8 +152,19 @@ npm run plan                 # scan SonarQube and write tonight's plan
 npm run run                  # work through the plan
 npm run resume               # same as run; resumes any unfinished issue from its checkpoint
 npm run tick                 # durable: runs a night if due, otherwise heartbeats and exits
-npm run shift -- --hours 6   # stay on shift for 6 hours, ticking every 15 min, logging heartbeats
+npm run shift -- --hours 6   # stay on shift for 6 hours, ticking every 20 min, logging heartbeats
 ```
+
+A 6-hour shift should contain six hours of *work and heartbeats*, not five hours of "nothing to do". Three settings spread the queue across the window instead of burning it in ten minutes:
+
+```bash
+NIGHTSHIFT_ISSUES_PER_RUN=1     # one issue per tick; the rest stay queued
+NIGHTSHIFT_INTERVAL_MS=1200000  # a tick every 20 minutes
+NIGHTSHIFT_MAX_ISSUES=14        # enough findings to fill the night
+NIGHTSHIFT_ISSUE_SPACING_MS=15000
+```
+
+With those, a night of 14 findings produces a tick, an issue and a checkpoint roughly every 20 minutes for the whole shift, and each tick's `tick.idle` / `night.resume` line proves the crew woke up and knew exactly what was already finished.
 
 For an unattended run on a laptop, run the shift from a **separate clone** so your working copy stays free for docs and demos, and keep the machine awake:
 
@@ -134,6 +173,8 @@ git clone https://github.com/<you>/<repo> ../nightshift-worker && cd ../nightshi
 cp ../<repo>/.env .env
 caffeinate -dimsu nohup npx tsx src/cli.ts shift --hours 6 --json > runs/shift.out 2>&1 &
 ```
+
+If the machine is not trustworthy for six hours (battery, sleep, Wi-Fi), move the same command to a cheap VPS instead: `git clone`, copy `.env`, `nohup` the shift, and `scp` the `runs/` and `MORNING_REPORT.md` evidence back. A dropped laptop costs the whole qualification; a $5 VPS does not.
 
 The worker clone commits only code fixes: `runs/`, `.omega/`, `.demo/`, `MORNING_REPORT.md`, `nightly.schedule.json`, `coverage/` and `dist/` are excluded from every fix commit by git pathspecs, so PRs contain only the fix. Copy `runs/*.jsonl` and `MORNING_REPORT.md` back into the main repo and commit them as evidence.
 
@@ -151,6 +192,7 @@ The worker clone commits only code fixes: `runs/`, `.omega/`, `.demo/`, `MORNING
 - **Security issues are never auto-fixed.** Vulnerabilities, hotspots, and rule messages mentioning secrets, credentials, injection, auth, crypto or similar are filtered out by `isSafeToFix` and left for a human.
 - **Reviewer is fail-closed.** Only a reply whose first word is `APPROVE` counts (minor markdown decoration tolerated). Empty, ambiguous, errored or timed-out reviews reject the diff; the branch stays for you and no PR is opened.
 - **Nothing ships on a red gate.** `verify_issue` runs tests first; if they fail, the gate is not even polled. A PR opens only when tests pass, the branch gate is `OK`, and the nightly PR cap (`NIGHTSHIFT_MAX_PRS`, default 3) is not reached.
+- **A test that proves nothing is refused.** After tests pass, the coverage guard intersects the branch diff with `coverage/lcov.info`: if a changed production line is instrumented but never hit — or no changed line is exercised at all — the fix is refused as `uncharacterized`, with the offending `file:line` in the run log. A missing coverage report fails closed rather than passing silently.
 - **Tirion never sees crew secrets.** The child process environment strips `SONAR_TOKEN`, `GITHUB_TOKEN`, `GH_TOKEN`, chat webhooks, while keeping the model provider key it needs.
 - **No stuck runs.** Tirion exit code 75 (provider connection lost) is retried (`TIRION_RETRIES`, default 2); failed steps return shaped results rather than crashing the workflow; the Reviewer's agent errors fall back to a rejection.
 - **One crew at a time.** A PID-aware lock prevents two shifts from racing on the same working copy, and reclaims locks left by dead processes.
@@ -192,8 +234,10 @@ All settings are environment variables documented in [`.env.example`](./.env.exa
 | `NIGHTSHIFT_REVIEWER_MODEL` | `OMEGA_MODEL` | Optional cheaper model for the Reviewer agent |
 | `SONAR_TOKEN`, `SONAR_PROJECT_KEY`, `SONAR_ORGANIZATION` | — | SonarQube Cloud access |
 | `GITHUB_REPO` | `GITHUB_REPOSITORY` | `owner/name` the crew pushes branches and PRs to |
-| `NIGHTSHIFT_TEST_COMMAND` | `npm test --silent` | Verifier test command on each fix branch |
+| `NIGHTSHIFT_TEST_COMMAND` | `npm run test:coverage --silent` | Verifier test command on each fix branch (must write the lcov report) |
+| `NIGHTSHIFT_COVERAGE_GUARD` / `NIGHTSHIFT_LCOV_PATH` | `true` / `coverage/lcov.info` | Refuse a fix whose changed lines are not exercised by tests |
 | `NIGHTSHIFT_MAX_ISSUES` / `NIGHTSHIFT_MAX_PRS` | `8` / `3` | Nightly budget caps |
+| `NIGHTSHIFT_ISSUES_PER_RUN` / `NIGHTSHIFT_ISSUE_SPACING_MS` | `0` / `0` | Pacing: issues per tick (0 = all) and delay between issues |
 | `NIGHTSHIFT_INTERVAL_MS` / `NIGHTSHIFT_POLL_MS` | `900000` / `60000` | Shift tick interval and wake-up poll |
 | `NIGHTSHIFT_GATE_TIMEOUT_MS` / `NIGHTSHIFT_GATE_INTERVAL_MS` | `600000` / `20000` | Quality-gate polling budget |
 | `TIRION_BIN`, `TIRION_TIMEOUT_MS`, `TIRION_RETRIES` | `tirion`, `1200000`, `2` | Tirion worker settings |
@@ -206,10 +250,10 @@ The `--mock` flag forces the offline mode (echo model, no git/network calls) reg
 
 ```bash
 npm run typecheck        # strict TypeScript, no errors
-npm run test:coverage    # 91 tests across 12 files; ~92% statements, ~93% lines
+npm run test:coverage    # 112 tests across 15 files; ~93% statements, ~94% lines
 ```
 
-The suite covers config validation, the issue safety filter, SonarQube API parsing and gate polling, Tirion process handling (parsing, timeout, retries, secret filtering), git operations against a real temporary repository with a bare remote (pathspec exclusions, idempotent commits and pushes, PR reuse via a fake `gh`), schedule/tick/shift durability, report rendering and notifications, CLI commands, and the end-to-end **SIGKILL → restart → resume** scenario.
+The suite covers config validation, the issue safety filter, SonarQube API parsing and gate polling, Tirion process handling (parsing, timeout, retries, secret filtering), git operations against a real temporary repository with a bare remote (pathspec exclusions, idempotent commits and pushes, PR reuse via a fake `gh`), the nightly pacing and resume ledger, the live coverage guard (missing report, unreadable diff, uncovered changed lines, and the disabled path), schedule/tick/shift durability, report rendering and notifications, CLI commands, and the end-to-end **SIGKILL → restart → resume** scenario.
 
 ---
 
