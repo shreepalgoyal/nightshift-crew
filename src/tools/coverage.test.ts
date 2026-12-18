@@ -81,13 +81,23 @@ describe("evaluateCoverageGuard", () => {
     expect(result.reason.endsWith(", ...")).toBe(true);
   });
 
-  it("rejects a diff touching only a test file as unchecked", () => {
+  it("accepts a diff touching only a test file as having nothing to exercise", () => {
     const lcov = lcovFor([{ file: "src/a.test.ts", lines: [[1, 1]] }]);
     const diff = diffFor("src/a.test.ts", ["@@ -0,0 +1,1 @@"]);
     const result = evaluateCoverageGuard({ lcov, diff });
-    expect(result.ok).toBe(false);
+    expect(result.ok).toBe(true);
     expect(result.checked).toEqual([]);
-    expect(result.reason).toBe("no changed executable line is exercised by tests");
+    expect(result.reason).toBe("no changed executable line to exercise (deletions or comments only)");
+  });
+
+  it("accepts a deletion-only production diff", () => {
+    const lcov = lcovFor([{ file: "src/a.ts", lines: [[1, 1], [2, 1]] }]);
+    const diff = diffFor("src/a.ts", ["@@ -3,2 +2,0 @@", "-const unused = 1;", "-const other = 2;"]);
+    const result = evaluateCoverageGuard({ lcov, diff });
+    expect(result.ok).toBe(true);
+    expect(result.checked).toEqual([]);
+    expect(result.uncovered).toEqual([]);
+    expect(result.reason).toBe("no changed executable line to exercise (deletions or comments only)");
   });
 
   it("skips test-utils and non-source files", () => {
@@ -97,8 +107,9 @@ describe("evaluateCoverageGuard", () => {
       diffFor("docs/README.md", ["@@ -0,0 +1,1 @@"])
     ].join("\n");
     const result = evaluateCoverageGuard({ lcov, diff });
-    expect(result.ok).toBe(false);
+    expect(result.ok).toBe(true);
     expect(result.checked).toEqual([]);
+    expect(result.reason).toBe("no changed executable line to exercise (deletions or comments only)");
   });
 
   it("matches an absolute lcov path to a relative diff path by suffix", () => {

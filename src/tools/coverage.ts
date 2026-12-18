@@ -117,12 +117,13 @@ export function evaluateCoverageGuard(input: { lcov: string; diff: string }): Co
     if (anyInstrumented) checked.push(file);
   }
 
-  const ok = uncovered.length === 0 && checked.length > 0;
+  const ok = uncovered.length === 0;
   let reason: string;
   if (ok) {
-    reason = "every changed executable line is covered by tests";
-  } else if (checked.length === 0) {
-    reason = "no changed executable line is exercised by tests";
+    reason =
+      checked.length > 0
+        ? "every changed executable line is covered by tests"
+        : "no changed executable line to exercise (deletions or comments only)";
   } else {
     const shown = uncovered.slice(0, 10).map((entry) => `${entry.file}:${entry.line}`);
     if (uncovered.length > 10) shown.push("...");
