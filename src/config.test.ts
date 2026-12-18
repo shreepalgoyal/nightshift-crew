@@ -58,6 +58,16 @@ describe("loadConfig", () => {
     expect(config.sonar.hostUrl).toBe("https://sonarcloud.io");
   });
 
+  it("keeps mock mode offline even when live models are set in the environment", () => {
+    vi.stubEnv("NIGHTSHIFT_MOCK", "true");
+    vi.stubEnv("OMEGA_MODEL", "openrouter:openai/gpt-4o-mini");
+    vi.stubEnv("NIGHTSHIFT_REVIEWER_MODEL", "openrouter:openai/gpt-4o-mini");
+    const config = loadConfig({ repoRoot: "/tmp/nightshift-config-test" });
+    expect(config.mock).toBe(true);
+    expect(config.model).toBe("echo");
+    expect(config.reviewerModel).toBe("echo");
+  });
+
   it("leaves the live model unset instead of silently falling back to echo", () => {
     const config = loadConfig({ repoRoot: "/tmp/nightshift-config-test" });
     expect(config.mock).toBe(false);

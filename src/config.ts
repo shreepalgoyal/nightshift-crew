@@ -56,8 +56,8 @@ export const DEFAULT_POLL_MS = 60_000;
 export function loadConfig(overrides: Partial<Config> = {}): Config {
   const repoRoot = resolve(overrides.repoRoot ?? env("NIGHTSHIFT_REPO_ROOT", process.cwd()));
   const mock = overrides.mock ?? bool("NIGHTSHIFT_MOCK", false);
-  const model = overrides.model ?? env("OMEGA_MODEL", mock ? DEFAULT_MODEL : "");
-  const reviewerModel = overrides.reviewerModel ?? env("NIGHTSHIFT_REVIEWER_MODEL", model);
+  const model = overrides.model ?? (mock ? DEFAULT_MODEL : env("OMEGA_MODEL", ""));
+  const reviewerModel = overrides.reviewerModel ?? (mock ? DEFAULT_MODEL : env("NIGHTSHIFT_REVIEWER_MODEL", model));
 
   const config: Config = {
     repoRoot,
