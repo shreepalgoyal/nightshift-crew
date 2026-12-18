@@ -137,7 +137,7 @@ npm run test:coverage     # also writes coverage/lcov.info for SonarQube
    - **OSS plan** (free for public repositories, "Get SonarQube for OSS"): adds **branch analysis**, so you can set `NIGHTSHIFT_GATE_MODE=branch` and have `verify_issue` poll `branch=<name>` instead. In branch mode a normal PR is opened after the gate passes.
    - **Trial / paid plan**: full branch and PR analysis for 14 days, after which the project falls back to the Free-plan limits above.
 3. **Turn Automatic Analysis off.** In the project: *Administration → Analysis Method → Automatic Analysis* **off**. CI-based analysis and Automatic Analysis cannot both run on the same project. Then copy the project key and organization key from your region's UI into `.env` (`SONAR_PROJECT_KEY`, `SONAR_ORGANIZATION`) and `sonar-project.properties`, and generate a **project-scoped** token (*Project → Administration → Security*) into `SONAR_TOKEN`.
-4. **GitHub Actions secret**: add `SONAR_TOKEN` under *Settings → Secrets and variables → Actions*. The workflow in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) runs typecheck, tests with coverage, the SonarQube scan (with `SONAR_REGION: us`) and the quality-gate check on every push and on every pull request targeting `main` (opened, synchronize, reopened). The gate action does not read `SONAR_REGION`, so it gets `SONAR_HOST_URL: https://sonarqube.us` explicitly.
+4. **GitHub Actions secret**: add `SONAR_TOKEN` under *Settings → Secrets and variables → Actions*. The workflow in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) runs typecheck, tests with coverage, verifies `coverage/lcov.info` exists, the SonarQube scan (with `SONAR_REGION: us`) and the quality-gate check on every push, on every pull request targeting `main` (opened, synchronize, reopened), or manually via *Actions → CI + SonarQube → Run workflow*. The gate action does not read `SONAR_REGION`, so it gets `SONAR_HOST_URL: https://sonarqube.us` explicitly.
 
    **Check the first real analysis before a long run:** push to `main`, watch the workflow run, then confirm the gate endpoint answers on the US host: `GET https://sonarqube.us/api/qualitygates/project_status?projectKey=<key>&branch=main` (a `projectStatus.status` other than `NONE` means the analysis landed). In `pullRequest` mode, open a draft PR and check the same endpoint with `pullRequest=<number>` instead of `branch=`.
 5. **Model key**: put `OPENROUTER_API_KEY` (or `OPENAI_API_KEY`, matching `OMEGA_MODEL=vendor:model`) in `.env`. Configure the same provider once for Tirion:
@@ -156,7 +156,7 @@ npm run plan                 # scan SonarQube and write tonight's plan
 npm run run                  # work through the plan
 npm run resume               # same as run; resumes any unfinished issue from its checkpoint
 npm run tick                 # durable: runs a night if due, otherwise heartbeats and exits
-npm run shift -- --hours 6   # stay on shift for 6 hours, ticking every 20 min, logging heartbeats
+npm run shift -- --hours 6   # stay on shift for 6 hours, ticking every 15 min by default (NIGHTSHIFT_INTERVAL_MS)
 ```
 
 A 6-hour shift should contain six hours of *work and heartbeats*, not five hours of "nothing to do". Set the pacing **after the first SonarQube scan**, from the real number of safe findings (N):
