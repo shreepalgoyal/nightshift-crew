@@ -1,6 +1,6 @@
 # Proof-carrying fixes
 
-> Status: draft spec, not yet implemented. This document is the hand-off brief for Tirion.
+> Status: partially implemented. Built: draft-PR gate mode (`pullRequest=<PR number>`) with `sonar_after` rule re-query on that PR's analysis, plus the `branch=<name>` alternative. Not built yet: the characterization-test commit before the fix (contract items 1-3).
 > Goal: make every overnight fix carry checkable evidence, so a judge (or a real team) can trust it without re-running the night.
 
 ## 1. The contract
@@ -12,7 +12,7 @@ A fix only counts if it carries all of the following:
 3. The characterization test **still passes after the fix** (smell mode), or the fix **explicitly updates it and the reviewer approves the change** (bug mode).
 4. The **full test suite** passes on the fix branch.
 5. The **SonarQube rule is no longer reported** for the changed component on the fix branch (before/after check, not just "the gate is green").
-6. The **branch quality gate** is `OK` under the untouched **Sonar way** gate.
+6. The **quality gate** of the analysed pull request (default `pullRequest` mode) or branch (`branch` mode) is `OK` under the untouched **Sonar way** gate.
 7. The **Reviewer agent** replies `APPROVE`.
 
 Anything else becomes `needs_human` or `refused` with a reason. No PR is opened.

@@ -32,6 +32,12 @@ One entry per attempt: what we tried, what broke, what worked, what it cost. No 
 - OpenRouter spend: check `curl -s https://openrouter.ai/api/v1/key -H "Authorization: Bearer $OPENROUTER_API_KEY"` (limit / usage / remaining — never print the key).
 - Tirion commits on `main`: 3 of 5 (plus 4 scaffold/early commits by OpenCode).
 
+### 2026-12-20 — Sonar regions, the real gate endpoint, and PR-first gating
+- **Tried:** Point the crew at the US SonarQube Cloud region (`sonarqube.us`) via `SONAR_REGION` / `SONAR_HOST_URL`, and support both gate modes (`pullRequest` default, `branch` optional).
+- **Found against the live host:** the old gate URL `/api/quality-gates/project_status` returns 404 on both sonarcloud.io and sonarqube.us; the real path is `/api/qualitygates/project_status` (no hyphen). Probed live: `branch=main` returned `status: NONE` (project exists, not yet scanned), and both `pullRequest=<n>` on the gate endpoint and `/api/issues/search?...&pullRequest=<n>` are accepted.
+- **Worked:** Tirion added draft-PR support and `markPullRequestReady` in `src/tools/gitops.ts` with tests (13 tool calls, ~$0.004). OpenCode/DeepSeek wired config, API, workflow, CI and docs. 130 → 135 tests, ~92.5% statements.
+- **Decision / next step:** first real scan + token, then verify a live `pullRequest` gate result before starting the 6-hour run.
+
 ### 2026-12-19 03:30 — Tightening the guard exposed two second-order bugs
 - **Tried:** Change the coverage guard to allow deletion-only changes (removing an unused import adds no new line to cover), and add a test for it.
 - **Broke / slowed us down:** The full suite went red on 8 tests after `.env` switched to 6-hour pacing values: `process.loadEnvFile()` picked up `NIGHTSHIFT_ISSUES_PER_RUN=1` and a 20-minute interval, so tests expecting three issues or a 15-minute schedule failed. Tirion stopped with `recovery_exhausted` because its verification command kept failing for an unrelated reason. Fixed by pinning test defaults in `vitest.config.ts` (`test.env`) rather than editing any test expectations.

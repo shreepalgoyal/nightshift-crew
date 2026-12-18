@@ -23,7 +23,7 @@ The user is a maintainer of a small public repository who has a SonarQube backlo
 | [visions-of-shuyi ADR-0071](https://github.com/ibasho-corp/visions-of-shuyi/blob/main/docs/adr/0071-sonar-backlog-becomes-batched-github-issues.md) | "Its quality gate grades new code only, so what is already on `main` is never looked at" — 51 open findings, all code smells, turned into batched issues. |
 | [Sonar: how we cleared our backlog](https://www.sonarsource.com/blog/how-we-cleared-our-backlog-with-sonarqube-remediation-agent) | Sonar's own team: "Every engineering team has a backlog of known issues, and most have carried it for years"; 2,447 issues fixed across three core repositories, each verified with SonarQube analysis before the PR. "The hard part is proving the fix is right." |
 
-That last point is the design thesis here: a fix is only worth a maintainer's morning if it arrives with proof. Today a PR opens only after the Reviewer approves the diff, tests pass, the coverage guard confirms the tests exercise the changed lines, and the SonarQube branch gate is green. The fuller two-commit flow — a characterization test committed before the fix, then the fix, with `sonar_after` re-queried — is specified in [`docs/PROOF_CARRYING_FIXES.md`](./docs/PROOF_CARRYING_FIXES.md) and not built yet.
+That last point is the design thesis here: a fix is only worth a maintainer's morning if it arrives with proof. Today a draft PR is opened and marked ready only after the Reviewer approves the diff, tests pass, the coverage guard confirms the tests exercise the changed lines, the SonarQube quality gate on that PR's analysis is green, and a `sonar_after` re-query confirms the fixed rule is no longer reported. The two-commit characterization-test flow — a test committed before the fix, then the fix — is specified in [`docs/PROOF_CARRYING_FIXES.md`](./docs/PROOF_CARRYING_FIXES.md) and not built yet.
 
 ---
 
@@ -48,7 +48,8 @@ That last point is the design thesis here: a fix is only worth a maintainer's mo
           │                                                                ▼                                   │
           │                                                publish (no PR) ◀──┘                               │
           │                                                                                                    │
-          │ commit_push ─▶ verify_issue ─▶ publish ─▶ PR opened only if review=APPROVE, tests pass, gate=OK    │
+          │ commit_push ─▶ verify_issue (tests, coverage guard, draft PR gate, sonar_after) ─▶ publish          │
+          │                         └─▶ draft PR marked ready only if review=APPROVE, tests pass, gate=OK      │
           └────────────────────────────────────────────────────────────────────────────────────────────────────┘
                                                  │
                                                  ▼
@@ -63,8 +64,8 @@ That last point is the design thesis here: a fix is only worth a maintainer's mo
 | **Scout** | Pulls open `BUG` / `CODE_SMELL` issues for the project, filters out anything security-flavoured, normalises file paths, and refreshes the nightly plan as new issues appear. | `src/tools/sonar.ts`, `planNight` |
 | **Fixer** | Hands one issue to Tirion's headless CLI (`tirion --prompt … --format result-json --prompt-permission-mode fail-on-ask`) and captures the structured result. | `src/tools/tirion.ts`, Omega tool step `tirion_fix` |
 | **Reviewer** | An **Omega agent** (its own model, no tools) that reads the issue and `git diff` and replies `APPROVE` or `REJECT: <reason>`. Anything else counts as a rejection. | Omega `agentStep`, `buildReviewer` |
-| **Verifier** | Runs the configured test command on the fix branch, then polls the SonarQube quality gate for that branch until it leaves `NONE`. | `runTests`, `waitForGate`, Omega tool step `verify_issue` |
-| **Scribe** | Opens the PR with `gh` (idempotent on retry), records every result atomically, and renders `MORNING_REPORT.md` plus optional Slack/Discord notifications. | `src/tools/gitops.ts`, `src/report.ts` |
+| **Verifier** | Runs the configured test command on the fix branch, applies the coverage guard, then in the default `pullRequest` gate mode opens a draft PR, polls the quality gate of that PR's analysis, and re-queries the fixed rule (`sonar_after`). In `branch` gate mode it polls the branch gate instead. | `runTests`, `waitForGate`, `countRuleIssues`, Omega tool step `verify_issue` |
+| **Scribe** | Marks the draft PR ready with `gh` once verification passes (or opens a PR in branch mode), records every result atomically, and renders `MORNING_REPORT.md` plus optional Slack/Discord notifications. | `src/tools/gitops.ts`, `src/report.ts` |
 
 Every step of the per-issue workflow is an **Omega tool step** or **agent step**. Each step is idempotent so a crash-and-resume never repeats finished work or opens duplicate PRs.
 
@@ -124,18 +125,21 @@ The second run logs `issue.resume` with the superstep and `next: ["verify"]`, fi
 npm install
 cp .env.example .env      # fill in for live runs; the demo needs nothing
 npm run demo              # offline mock night → ./.demo (no model, git, GitHub or SonarQube calls)
-npm test                  # 114 unit/integration tests, includes the real kill-and-resume test
+npm test                  # 135 unit/integration tests, includes the real kill-and-resume test
 npm run test:coverage     # also writes coverage/lcov.info for SonarQube
 ```
 
 ### Going live (one paid API key for both tools)
 
 1. **Create a public GitHub repo** and push this project to `main`.
-2. **SonarQube Cloud — pick the OSS plan.** Sign up with GitHub at <https://sonarcloud.io>, then create the organization and choose **"Get SonarQube for OSS"** (not "Select free"). The free plan analyzes only the main branch; the OSS plan is free for public repositories and enables **branch analysis and pull-request analysis**, which this crew depends on. Leave the quality gate on the default **Sonar way** — do not edit or weaken it.
-3. **Turn Automatic Analysis off.** In the project: *Administration → Analysis Method → Automatic Analysis* **off**. CI-based analysis and Automatic Analysis cannot both run on the same project. Then copy the project key and organization key into `.env` (`SONAR_PROJECT_KEY`, `SONAR_ORGANIZATION`) and `sonar-project.properties`, and generate a **project-scoped** token (*Project → Administration → Security*) into `SONAR_TOKEN`.
-4. **GitHub Actions secret**: add `SONAR_TOKEN` under *Settings → Secrets and variables → Actions*. The workflow in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) runs typecheck, tests with coverage, the SonarQube scan, and the quality-gate check on every push. Pushes to fix branches therefore produce a branch gate result for the crew to poll.
+2. **SonarQube Cloud — region and plan.** This repo's `.env` and `sonar-project.properties` default to the **US region** (`SONAR_REGION=us`, host `https://sonarqube.us`). Other regions: `eu` → `https://sonarcloud.io`, `au` → `https://sonarqube.au`. `SONAR_HOST_URL` overrides the host derived from the region if you ever need a custom one. Sign up in your region and leave the quality gate on the default **Sonar way** — do not edit or weaken it.
+   - **Free plan** (what this repo currently uses): only the main branch is analysed automatically, but **pull requests targeting `main` are analysed**. That is why the crew's default gate mode is `pullRequest`: it opens a **draft PR**, reads the gate of that PR's analysis with `pullRequest=<PR number>`, and marks the PR ready only when the gate is green. The draft PR is left open when verification fails so you can inspect it.
+   - **OSS plan** (free for public repositories, "Get SonarQube for OSS"): adds **branch analysis**, so you can set `NIGHTSHIFT_GATE_MODE=branch` and have `verify_issue` poll `branch=<name>` instead. In branch mode a normal PR is opened after the gate passes.
+   - **Trial / paid plan**: full branch and PR analysis for 14 days, after which the project falls back to the Free-plan limits above.
+3. **Turn Automatic Analysis off.** In the project: *Administration → Analysis Method → Automatic Analysis* **off**. CI-based analysis and Automatic Analysis cannot both run on the same project. Then copy the project key and organization key from your region's UI into `.env` (`SONAR_PROJECT_KEY`, `SONAR_ORGANIZATION`) and `sonar-project.properties`, and generate a **project-scoped** token (*Project → Administration → Security*) into `SONAR_TOKEN`.
+4. **GitHub Actions secret**: add `SONAR_TOKEN` under *Settings → Secrets and variables → Actions*. The workflow in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) runs typecheck, tests with coverage, the SonarQube scan (with `SONAR_REGION: us`) and the quality-gate check on every push and on every pull request targeting `main` (opened, synchronize, reopened). The gate action does not read `SONAR_REGION`, so it gets `SONAR_HOST_URL: https://sonarqube.us` explicitly.
 
-   **Prove branch analysis works before a long run:** push a throwaway branch, let CI scan it, then check `GET /api/project_branches/list?project=<key>` (or open the project's *Branches* view). If the branch is listed, `waitForGate(branch)` will work. If it is not, use the draft-PR fallback: open the PR first and read the gate with `pullRequest=<PR key>`.
+   **Check the first real analysis before a long run:** push to `main`, watch the workflow run, then confirm the gate endpoint answers on the US host: `GET https://sonarqube.us/api/qualitygates/project_status?projectKey=<key>&branch=main` (a `projectStatus.status` other than `NONE` means the analysis landed). In `pullRequest` mode, open a draft PR and check the same endpoint with `pullRequest=<number>` instead of `branch=`.
 5. **Model key**: put `OPENROUTER_API_KEY` (or `OPENAI_API_KEY`, matching `OMEGA_MODEL=vendor:model`) in `.env`. Configure the same provider once for Tirion:
    ```bash
    tirion auth set openrouter --value "$OPENROUTER_API_KEY"
@@ -193,7 +197,7 @@ The worker clone commits only code fixes: `runs/`, `.omega/`, `.demo/`, `MORNING
 
 - **Security issues are never auto-fixed.** Vulnerabilities, hotspots, and rule messages mentioning secrets, credentials, injection, auth, crypto or similar are filtered out by `isSafeToFix` and left for a human.
 - **Reviewer is fail-closed.** Only a reply whose first word is `APPROVE` counts (minor markdown decoration tolerated). Empty, ambiguous, errored or timed-out reviews reject the diff; the branch stays for you and no PR is opened.
-- **Nothing ships on a red gate.** `verify_issue` runs tests first; if they fail, the gate is not even polled. A PR opens only when tests pass, the branch gate is `OK`, and the nightly PR cap (`NIGHTSHIFT_MAX_PRS`, default 3) is not reached.
+- **Nothing ships on a red gate.** `verify_issue` runs tests first; if they fail, the gate is not even polled. In the default `pullRequest` mode it opens a **draft** PR, waits for the quality gate of that PR's analysis, and re-queries the fixed rule (`sonar_after`); the PR is marked ready only when the gate is `OK` and the rule is no longer reported. A failed draft PR is left open for a human and never marked ready.
 - **A test that proves nothing is refused.** After tests pass, the coverage guard intersects the branch diff with `coverage/lcov.info`: if a changed production line is instrumented but never hit, the fix is refused as `uncharacterized`, with the offending `file:line` in the run log. A missing coverage report fails closed rather than passing silently; deletion-only or comment-only changes have no executable line to exercise and are not blocked.
 - **Tirion never sees crew secrets.** The child process environment strips `SONAR_TOKEN`, `GITHUB_TOKEN`, `GH_TOKEN`, chat webhooks, while keeping the model provider key it needs.
 - **No stuck runs.** Tirion exit code 75 (provider connection lost) is retried (`TIRION_RETRIES`, default 2); failed steps return shaped results rather than crashing the workflow; the Reviewer's agent errors fall back to a rejection.
@@ -217,7 +221,7 @@ src/
   tools/
     sonar.ts          SonarQube issue search, safety filter, quality gate polling
     tirion.ts         headless Tirion runner (env filtering, result-json parsing, retry)
-    gitops.ts         branch, commit/push, tests, idempotent PR creation
+    gitops.ts         branch, commit/push, tests, idempotent draft PR creation and mark-ready
   *.test.ts           unit + integration tests (incl. plug.test.ts real SIGKILL resume)
 .github/workflows/ci.yml   typecheck + tests with coverage + SonarQube scan + gate check
 sonar-project.properties   SonarQube Cloud config (Sonar way gate, unchanged)
@@ -234,6 +238,8 @@ All settings are environment variables documented in [`.env.example`](./.env.exa
 |---|---|---|
 | `OMEGA_MODEL` | unset (live) / `echo` (mock) | `vendor:model` for Omega (e.g. `openrouter:openai/gpt-4o-mini`) |
 | `NIGHTSHIFT_REVIEWER_MODEL` | `OMEGA_MODEL` | Optional cheaper model for the Reviewer agent |
+| `SONAR_REGION` / `SONAR_HOST_URL` | `us` → `https://sonarqube.us` | SonarQube Cloud region (`us`, `eu`, `au`) and optional host override |
+| `NIGHTSHIFT_GATE_MODE` | `pullRequest` | `pullRequest`: gate of the draft PR's analysis (Free plan); `branch`: branch gate (OSS/paid plan) |
 | `SONAR_TOKEN`, `SONAR_PROJECT_KEY`, `SONAR_ORGANIZATION` | — | SonarQube Cloud access |
 | `GITHUB_REPO` | `GITHUB_REPOSITORY` | `owner/name` the crew pushes branches and PRs to |
 | `NIGHTSHIFT_TEST_COMMAND` | `npm run test:coverage --silent` | Verifier test command on each fix branch (must write the lcov report) |
@@ -252,10 +258,10 @@ The `--mock` flag forces the offline mode (echo model, no git/network calls) reg
 
 ```bash
 npm run typecheck        # strict TypeScript, no errors
-npm run test:coverage    # 114 tests across 15 files; ~93% statements, ~94% lines
+npm run test:coverage    # 135 tests across 15 files; ~92% statements, ~93% lines
 ```
 
-The suite covers config validation, the issue safety filter, SonarQube API parsing and gate polling, Tirion process handling (parsing, timeout, retries, secret filtering), git operations against a real temporary repository with a bare remote (pathspec exclusions, idempotent commits and pushes, PR reuse via a fake `gh`), the nightly pacing and resume ledger, the live coverage guard (missing report, unreadable diff, uncovered changed lines, and the disabled path), schedule/tick/shift durability, report rendering and notifications, CLI commands, and the end-to-end **SIGKILL → restart → resume** scenario.
+The suite covers config validation (including region → host mapping and gate mode), the issue safety filter, SonarQube API parsing for both `branch` and `pullRequest` gate targets, `sonar_after` re-queries, draft-PR creation and mark-ready, Tirion process handling (parsing, timeout, retries, secret filtering), git operations against a real temporary repository with a bare remote (pathspec exclusions, idempotent commits and pushes, PR reuse via a fake `gh`), the nightly pacing and resume ledger, the live coverage guard (missing report, unreadable diff, uncovered changed lines, and the disabled path), schedule/tick/shift durability, report rendering and notifications, CLI commands, and the end-to-end **SIGKILL → restart → resume** scenario.
 
 ---
 
