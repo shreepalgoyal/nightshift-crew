@@ -11,6 +11,7 @@ const OUTCOME_LABEL: Record<string, string> = {
   "review-rejected": "Reviewer rejected the diff",
   "tests-failed": "Tests failed",
   "gate-failed": "SonarQube quality gate failed",
+  "uncharacterized": "Test does not exercise the change",
   "pr-cap-reached": "Nightly PR cap reached",
   error: "Error while publishing"
 };

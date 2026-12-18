@@ -10,6 +10,8 @@ const ENV_KEYS = [
   "NIGHTSHIFT_REVIEWER_MODEL",
   "NIGHTSHIFT_STEP_DELAY_MS",
   "NIGHTSHIFT_TEST_COMMAND",
+  "NIGHTSHIFT_COVERAGE_GUARD",
+  "NIGHTSHIFT_LCOV_PATH",
   "NIGHTSHIFT_MAX_ISSUES",
   "NIGHTSHIFT_MAX_PRS",
   "NIGHTSHIFT_ISSUES_PER_RUN",
@@ -60,6 +62,19 @@ describe("loadConfig", () => {
     expect(config.issuesPerRun).toBe(0);
     expect(config.issueSpacingMs).toBe(0);
     expect(config.sonar.hostUrl).toBe("https://sonarcloud.io");
+    expect(config.coverageGuard).toBe(true);
+    expect(config.lcovPath).toBe("coverage/lcov.info");
+    expect(config.testCommand).toBe("npm run test:coverage --silent");
+  });
+
+  it("reads coverage guard settings and test command from the environment", () => {
+    vi.stubEnv("NIGHTSHIFT_COVERAGE_GUARD", "false");
+    vi.stubEnv("NIGHTSHIFT_LCOV_PATH", "tmp/custom-lcov.info");
+    vi.stubEnv("NIGHTSHIFT_TEST_COMMAND", "node --test");
+    const config = loadConfig({ repoRoot: "/tmp/nightshift-config-test" });
+    expect(config.coverageGuard).toBe(false);
+    expect(config.lcovPath).toBe("tmp/custom-lcov.info");
+    expect(config.testCommand).toBe("node --test");
   });
 
   it("keeps mock mode offline even when live models are set in the environment", () => {
@@ -112,6 +127,8 @@ describe("loadConfig", () => {
     expect(config.tirionBin).toBe("/opt/tirion");
     expect(config.tirionTimeoutMs).toBe(12345);
     expect(config.tirionRetries).toBe(0);
+    expect(config.coverageGuard).toBe(true);
+    expect(config.lcovPath).toBe("coverage/lcov.info");
     expect(config.maxIssues).toBe(4);
     expect(config.maxPrs).toBe(2);
     expect(config.issuesPerRun).toBe(2);

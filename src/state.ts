@@ -10,6 +10,7 @@ export type IssueOutcome =
   | "review-rejected"
   | "tests-failed"
   | "gate-failed"
+  | "uncharacterized"
   | "pr-cap-reached"
   | "error";
 

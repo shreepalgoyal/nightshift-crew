@@ -140,6 +140,7 @@ describe("per-issue workflow tools", () => {
       [{ committed: false }, "no-change"],
       [{ review: "REJECT: unrelated refactor" }, "review-rejected"],
       [{ testsOk: false, passed: false }, "tests-failed"],
+      [{ passed: false, gateStatus: "NOT_RUN" }, "uncharacterized"],
       [{ passed: false, gateStatus: "ERROR" }, "gate-failed"],
       [{}, "fixed"]
     ];

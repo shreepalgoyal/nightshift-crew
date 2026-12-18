@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   AgentWorkflowRunner,
   OmegaRuntime,
@@ -42,6 +44,7 @@ import {
   runTests
 } from "./tools/gitops.js";
 import { waitForGate } from "./tools/sonar.js";
+import { evaluateCoverageGuard } from "./tools/coverage.js";
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -299,6 +302,56 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           logger.event("verify.done", { issueKey, ...result });
           return result;
         }
+        if (config.coverageGuard) {
+          const lcovFile = resolve(config.repoRoot, config.lcovPath);
+          if (!existsSync(lcovFile)) {
+            const reason = `no coverage report at ${lcovFile}`;
+            logger.event("verify.uncharacterized", { issueKey, reason });
+            const result = { passed: false, testsOk: true, gateStatus: "NOT_RUN", output: `coverage guard: ${reason}` };
+            logger.event("verify.done", { issueKey, ...result });
+            return result;
+          }
+          const lcov = readFileSync(lcovFile, "utf8");
+          let diff = "";
+          try {
+            const diffResult = await runCommand(
+              "git",
+              ["diff", "--unified=0", `origin/${config.github.defaultBranch}..HEAD`],
+              { cwd: config.repoRoot, timeoutMs: 30000 }
+            );
+            if (diffResult.code !== 0) {
+              const detail = diffResult.stderr.trim() || `git diff exited with code ${diffResult.code}`;
+              const reason = `could not read the branch diff: ${detail}`;
+              logger.event("verify.uncharacterized", { issueKey, reason });
+              const result = { passed: false, testsOk: true, gateStatus: "NOT_RUN", output: `coverage guard: ${reason}` };
+              logger.event("verify.done", { issueKey, ...result });
+              return result;
+            }
+            diff = diffResult.stdout;
+          } catch (error) {
+            const reason = `could not read the branch diff: ${String(error)}`;
+            logger.event("verify.uncharacterized", { issueKey, reason });
+            const result = { passed: false, testsOk: true, gateStatus: "NOT_RUN", output: `coverage guard: ${reason}` };
+            logger.event("verify.done", { issueKey, ...result });
+            return result;
+          }
+          const guard = evaluateCoverageGuard({ lcov, diff });
+          if (!guard.ok) {
+            logger.event("verify.uncharacterized", {
+              issueKey,
+              reason: guard.reason,
+              uncovered: guard.uncovered as unknown as JsonValue
+            });
+            const result = {
+              passed: false,
+              testsOk: true,
+              gateStatus: "NOT_RUN",
+              output: `coverage guard: ${guard.reason}`
+            };
+            logger.event("verify.done", { issueKey, ...result });
+            return result;
+          }
+        }
         const gate = await waitForGate(config, branch, {
           timeoutMs: config.gateTimeoutMs,
           intervalMs: config.gateIntervalMs
@@ -394,8 +447,13 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
         outcome = "tests-failed";
         note = `Tests failed on ${input.branch}.`;
       } else if (!input.passed) {
-        outcome = "gate-failed";
-        note = `Tests passed but the SonarQube quality gate is ${input.gateStatus}.`;
+        if (input.testsOk === true && input.gateStatus === "NOT_RUN") {
+          outcome = "uncharacterized";
+          note = `Tests passed but the changed code is not exercised by tests on ${input.branch}.`;
+        } else {
+          outcome = "gate-failed";
+          note = `Tests passed but the SonarQube quality gate is ${input.gateStatus}.`;
+        }
       } else if (alreadyFixed >= config.maxPrs) {
         outcome = "pr-cap-reached";
         note = `Nightly PR cap (${config.maxPrs}) reached; branch ${input.branch} left ready for a human.`;

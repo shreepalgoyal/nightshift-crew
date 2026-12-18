@@ -15,6 +15,8 @@ export interface Config {
   sonar: { hostUrl: string; token: string; projectKey: string; organization: string };
   github: { repo: string; defaultBranch: string };
   testCommand: string;
+  coverageGuard: boolean;
+  lcovPath: string;
   maxIssues: number;
   maxPrs: number;
   /** Maximum pending issues to process per run; 0 means unlimited. */
@@ -84,7 +86,9 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
       repo: env("GITHUB_REPO", env("GITHUB_REPOSITORY", "")),
       defaultBranch: env("GITHUB_DEFAULT_BRANCH", "main")
     },
-    testCommand: env("NIGHTSHIFT_TEST_COMMAND", "npm test --silent"),
+    testCommand: env("NIGHTSHIFT_TEST_COMMAND", "npm run test:coverage --silent"),
+    coverageGuard: bool("NIGHTSHIFT_COVERAGE_GUARD", true),
+    lcovPath: env("NIGHTSHIFT_LCOV_PATH", "coverage/lcov.info"),
     maxIssues: num("NIGHTSHIFT_MAX_ISSUES", 8),
     maxPrs: num("NIGHTSHIFT_MAX_PRS", 3),
     issuesPerRun: num("NIGHTSHIFT_ISSUES_PER_RUN", 0),
