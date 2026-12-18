@@ -174,6 +174,45 @@ describe("live git operations against a temp repo", () => {
     expect(failed.output).toContain("create failed");
   });
 
+  it("pins every gh pull request command to the configured repo", async () => {
+    const { config, root } = await setup();
+    const binDir = writeFakeGh(root);
+    vi.stubEnv("PATH", `${binDir}:${process.env.PATH}`);
+    const log = join(root, "gh-repo.log");
+    vi.stubEnv("FAKE_GH_LOG", log);
+    vi.stubEnv("FAKE_GH_STATE", join(root, "gh-repo-state"));
+    vi.stubEnv("FAKE_GH_FAIL", "0");
+
+    await openPullRequest(config, "nightshift/ay-4", "fix(sonar): AY-4", "body");
+    await markPullRequestReady(config, 42, "new body");
+
+    const prCalls = readFileSync(log, "utf8")
+      .split("\n")
+      .filter((line) => line.startsWith("pr "));
+    expect(prCalls.length).toBeGreaterThanOrEqual(4);
+    for (const call of prCalls) {
+      expect(call).toContain(`--repo ${config.github.repo}`);
+    }
+  });
+
+  it("refuses pull request commands when the configured repo is blank", async () => {
+    const { config, root } = await setup();
+    const binDir = writeFakeGh(root);
+    vi.stubEnv("PATH", `${binDir}:${process.env.PATH}`);
+    const log = join(root, "gh-norepo.log");
+    vi.stubEnv("FAKE_GH_LOG", log);
+    const noRepo = { ...config, github: { ...config.github, repo: "  " } };
+
+    const pr = await openPullRequest(noRepo, "nightshift/ay-5", "fix(sonar): AY-5", "body");
+    expect(pr).toMatchObject({ opened: false, existing: false, url: "" });
+    expect(pr.output).toContain("GITHUB_REPO is required");
+
+    const ready = await markPullRequestReady(noRepo, 42, "new body");
+    expect(ready).toMatchObject({ ok: false });
+    expect(ready.output).toContain("GITHUB_REPO is required");
+    expect(existsSync(log)).toBe(false);
+  });
+
   it("passes --draft to gh when opening a draft PR", async () => {
     const { config, root } = await setup();
     const binDir = writeFakeGh(root);
@@ -217,8 +256,8 @@ describe("live git operations against a temp repo", () => {
     const result = await markPullRequestReady(config, 42, "new body");
     expect(result.ok).toBe(true);
     const recorded = readFileSync(log, "utf8");
-    expect(recorded).toContain("pr ready 42");
-    expect(recorded).toContain("pr edit 42 --body new body");
+    expect(recorded).toContain("pr ready 42 --repo owner/repo");
+    expect(recorded).toContain("pr edit 42 --repo owner/repo --body new body");
   });
 
   it("marks a pull request ready without a body edit when no body is given", async () => {

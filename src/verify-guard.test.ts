@@ -223,6 +223,7 @@ describe("verify_issue in pullRequest gate mode (live mode)", () => {
     const ghCalls = readFileSync(log, "utf8");
     expect(ghCalls).toContain("pr create");
     expect(ghCalls).toContain("--draft");
+    expect(ghCalls).toContain(`--repo ${prConfig(work).github.repo}`);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const gateUrl = new URL(String(fetchMock.mock.calls[0]![0]));
     expect(gateUrl.pathname).toBe("/api/qualitygates/project_status");

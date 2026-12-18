@@ -195,9 +195,20 @@ export async function openPullRequest(
     return { opened: true, url: `https://github.com/mock/mock/pull/${slug}`, number: null, existing: false, output: "mock PR" };
   }
 
+  const repo = config.github.repo.trim();
+  if (!repo) {
+    return {
+      opened: false,
+      url: "",
+      number: null,
+      existing: false,
+      output: "GITHUB_REPO is required to open pull requests"
+    };
+  }
+
   const existing = await runCommand(
     "gh",
-    ["pr", "list", "--head", branch, "--state", "open", "--json", "url,number", "--jq", ".[0] // empty"],
+    ["pr", "list", "--repo", repo, "--head", branch, "--state", "open", "--json", "url,number", "--jq", ".[0] // empty"],
     { cwd: config.repoRoot, timeoutMs: 60_000 }
   );
   if (existing.code === 0 && existing.stdout.trim()) {
@@ -216,6 +227,8 @@ export async function openPullRequest(
     [
       "pr",
       "create",
+      "--repo",
+      repo,
       "--base",
       config.github.defaultBranch,
       "--head",
@@ -249,7 +262,12 @@ export async function markPullRequestReady(
     return { ok: false, output: "no pull request number to mark ready" };
   }
 
-  const ready = await runCommand("gh", ["pr", "ready", String(number)], {
+  const repo = config.github.repo.trim();
+  if (!repo) {
+    return { ok: false, output: "GITHUB_REPO is required to update pull requests" };
+  }
+
+  const ready = await runCommand("gh", ["pr", "ready", String(number), "--repo", repo], {
     cwd: config.repoRoot,
     timeoutMs: 60_000
   });
@@ -259,7 +277,7 @@ export async function markPullRequestReady(
   }
 
   if (typeof body === "string" && body.length > 0) {
-    const edit = await runCommand("gh", ["pr", "edit", String(number), "--body", body], {
+    const edit = await runCommand("gh", ["pr", "edit", String(number), "--repo", repo, "--body", body], {
       cwd: config.repoRoot,
       timeoutMs: 60_000
     });
