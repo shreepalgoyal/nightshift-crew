@@ -1,0 +1,111 @@
+import { resolve } from "node:path";
+
+export interface Config {
+  repoRoot: string;
+  runsDir: string;
+  stateDir: string;
+  /** Model used by the Reviewer agent, always `vendor:model` (or `echo` for mock mode). */
+  model: string;
+  reviewerModel: string;
+  tirionBin: string;
+  tirionTimeoutMs: number;
+  tirionRetries: number;
+  stepDelayMs: number;
+  mock: boolean;
+  sonar: { hostUrl: string; token: string; projectKey: string; organization: string };
+  github: { repo: string; defaultBranch: string };
+  testCommand: string;
+  maxIssues: number;
+  maxPrs: number;
+  intervalMs: number;
+  pollMs: number;
+  gateTimeoutMs: number;
+  gateIntervalMs: number;
+  slackWebhook: string;
+  discordWebhook: string;
+  lockStaleMs: number;
+}
+
+function loadEnvFile(): void {
+  try {
+    process.loadEnvFile?.();
+  } catch {
+    // No .env file present — environment variables are used as-is.
+  }
+}
+
+loadEnvFile();
+
+const env = (key: string, fallback = ""): string => process.env[key]?.trim() || fallback;
+const num = (key: string, fallback: number): number => {
+  const raw = process.env[key];
+  if (!raw) return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+};
+const bool = (key: string, fallback: boolean): boolean => {
+  const raw = process.env[key]?.trim().toLowerCase();
+  if (!raw) return fallback;
+  return ["1", "true", "yes", "on"].includes(raw);
+};
+
+export const DEFAULT_MODEL = "echo";
+export const DEFAULT_INTERVAL_MS = 15 * 60_000;
+export const DEFAULT_POLL_MS = 60_000;
+
+export function loadConfig(overrides: Partial<Config> = {}): Config {
+  const repoRoot = resolve(overrides.repoRoot ?? env("NIGHTSHIFT_REPO_ROOT", process.cwd()));
+  const mock = overrides.mock ?? bool("NIGHTSHIFT_MOCK", false);
+  const model = overrides.model ?? env("OMEGA_MODEL", mock ? DEFAULT_MODEL : "");
+  const reviewerModel = overrides.reviewerModel ?? env("NIGHTSHIFT_REVIEWER_MODEL", model);
+
+  const config: Config = {
+    repoRoot,
+    runsDir: resolve(repoRoot, env("NIGHTSHIFT_RUNS_DIR", "runs")),
+    stateDir: resolve(repoRoot, env("NIGHTSHIFT_STATE_DIR", ".omega")),
+    model,
+    reviewerModel,
+    tirionBin: env("TIRION_BIN", "tirion"),
+    tirionTimeoutMs: num("TIRION_TIMEOUT_MS", 20 * 60_000),
+    tirionRetries: num("TIRION_RETRIES", 2),
+    stepDelayMs: num("NIGHTSHIFT_STEP_DELAY_MS", 0),
+    mock,
+    sonar: {
+      hostUrl: env("SONAR_HOST_URL", "https://sonarcloud.io").replace(/\/+$/, ""),
+      token: env("SONAR_TOKEN"),
+      projectKey: env("SONAR_PROJECT_KEY"),
+      organization: env("SONAR_ORGANIZATION")
+    },
+    github: {
+      repo: env("GITHUB_REPO", env("GITHUB_REPOSITORY", "")),
+      defaultBranch: env("GITHUB_DEFAULT_BRANCH", "main")
+    },
+    testCommand: env("NIGHTSHIFT_TEST_COMMAND", "npm test --silent"),
+    maxIssues: num("NIGHTSHIFT_MAX_ISSUES", 8),
+    maxPrs: num("NIGHTSHIFT_MAX_PRS", 3),
+    intervalMs: num("NIGHTSHIFT_INTERVAL_MS", DEFAULT_INTERVAL_MS),
+    pollMs: num("NIGHTSHIFT_POLL_MS", DEFAULT_POLL_MS),
+    gateTimeoutMs: num("NIGHTSHIFT_GATE_TIMEOUT_MS", 10 * 60_000),
+    gateIntervalMs: num("NIGHTSHIFT_GATE_INTERVAL_MS", 20_000),
+    slackWebhook: env("SLACK_WEBHOOK_URL"),
+    discordWebhook: env("DISCORD_WEBHOOK_URL"),
+    lockStaleMs: num("NIGHTSHIFT_LOCK_STALE_MS", 20 * 60_000)
+  };
+
+  return { ...config, ...overrides };
+}
+
+/** Configuration problems that would make a live night fail. Empty list means good to go. */
+export function validateLiveConfig(config: Config): string[] {
+  const problems: string[] = [];
+  if (config.mock) return problems;
+  if (!config.model || config.model === DEFAULT_MODEL) {
+    problems.push("OMEGA_MODEL must be set to a real `vendor:model` for live runs (e.g. openrouter:openai/gpt-4o-mini).");
+  } else if (!/^[a-z0-9_.-]+:.+/i.test(config.model)) {
+    problems.push(`OMEGA_MODEL must look like vendor:model (got '${config.model}').`);
+  }
+  if (!config.sonar.token) problems.push("SONAR_TOKEN is required for live runs.");
+  if (!config.sonar.projectKey) problems.push("SONAR_PROJECT_KEY is required for live runs.");
+  if (!config.github.repo) problems.push("GITHUB_REPO (owner/name) is required for live runs.");
+  return problems;
+}

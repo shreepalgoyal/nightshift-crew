@@ -1,0 +1,599 @@
+import {
+  AgentWorkflowRunner,
+  OmegaRuntime,
+  ProviderRegistry,
+  ToolRegistry,
+  agent,
+  agentStep,
+  createProviderFromModel,
+  defineWorkflow,
+  echoModel,
+  inputStep,
+  outputStep,
+  tool,
+  toolStep,
+  type AgentSpec,
+  type AgentWorkflowCheckpoint,
+  type AgentWorkflowStreamEvent,
+  type JsonValue,
+  type OmegaWorkflow,
+  type ToolDefinition
+} from "@future-agi/omega-core";
+import type { Config } from "./config.js";
+import type { RunLogger } from "./logger.js";
+import {
+  loadAllResults,
+  loadIssueResult,
+  readJson,
+  saveIssueResult,
+  writeJsonAtomic,
+  checkpointPath,
+  type IssueOutcome,
+  type IssueResult
+} from "./state.js";
+import type { NightIssue } from "./tools/sonar.js";
+import { buildFixPrompt, runTirion } from "./tools/tirion.js";
+import {
+  commitAndPush,
+  openPullRequest,
+  prepareBranch,
+  returnToBase,
+  runCommand,
+  runTests
+} from "./tools/gitops.js";
+import { waitForGate } from "./tools/sonar.js";
+
+const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+export interface IssueWorkflowDeps {
+  config: Config;
+  logger: RunLogger;
+  date: string;
+}
+
+export interface SavedCheckpoint {
+  savedAt: string;
+  workflowRunId: string;
+  checkpoint: AgentWorkflowCheckpoint;
+}
+
+/** The input handed to the per-issue workflow. Mirrors the issue fields the steps read. */
+export function issueInput(issue: NightIssue): JsonObject {
+  return {
+    key: issue.key,
+    rule: issue.rule,
+    message: issue.message,
+    file: issue.file,
+    line: issue.line,
+    severity: issue.severity,
+    type: issue.type
+  };
+}
+
+interface JsonObject {
+  [key: string]: JsonValue;
+}
+
+export function buildReviewer(config: Config) {
+  return agent({
+    id: "reviewer",
+    name: "Night Shift Reviewer",
+    instructions: [
+      "You are the Night Shift Reviewer for one autonomous code fix.",
+      "You receive a SonarQube issue and the git diff that claims to fix it.",
+      "Reply with exactly one line. Start with APPROVE when the diff is a small, relevant change that resolves the issue.",
+      "Start with REJECT: <reason> when the diff is empty, touches secrets or credentials, deletes tests, changes unrelated behaviour, or does not address the issue.",
+      "Never use tools. Keep the reply under 30 words."
+    ].join(" "),
+    model: config.reviewerModel || config.model,
+    tools: []
+  });
+}
+
+export interface ParsedReview {
+  verdict: "approve" | "reject";
+  text: string;
+}
+
+/**
+ * Fail closed: only a reply that clearly says APPROVE is an approval. Anything empty, malformed
+ * or starting with REJECT is a rejection. Tolerates markdown decoration around the verdict word.
+ */
+export function parseReview(raw: string): ParsedReview {
+  const cleaned = String(raw ?? "").replace(/[*`>#]/g, " ").replace(/\s+/g, " ").trim();
+  // The verdict has to be the first word of the reply. Finding APPROVE somewhere in a sentence
+  // like "I cannot APPROVE or REJECT yet" is not an approval, so it fails closed.
+  const match = /^(APPROVE|REJECT)\b/i.exec(cleaned.slice(0, 600));
+  if (!match || match[1]!.toUpperCase() !== "APPROVE") {
+    return { verdict: "reject", text: cleaned.slice(0, 300) };
+  }
+  return { verdict: "approve", text: cleaned.slice(0, 300) };
+}
+
+export function createRuntime(config: Config, tools: readonly ToolDefinition[]): OmegaRuntime {
+  const toolRegistry = new ToolRegistry();
+  for (const definition of tools) toolRegistry.register(definition);
+  const providers = new ProviderRegistry();
+  providers.register(config.model === "echo" ? echoModel() : createProviderFromModel(config.model));
+  return new OmegaRuntime({ tools: toolRegistry, providers });
+}
+
+/**
+ * Checkpoint saver. Runs synchronously inside the runner's awaited event handler, writing to a
+ * temp file and renaming it so a SIGKILL mid-write never corrupts the last good checkpoint.
+ */
+export function checkpointSaver(path: string, logger: RunLogger, issueKey: string) {
+  return (event: AgentWorkflowStreamEvent): void => {
+    if (event.kind === "workflow.checkpointed" && event.checkpoint) {
+      writeJsonAtomic(path, {
+        savedAt: new Date().toISOString(),
+        workflowRunId: event.workflowRunId,
+        checkpoint: event.checkpoint
+      } satisfies SavedCheckpoint);
+      logger.event("workflow.checkpointed", {
+        issueKey,
+        superstep: event.checkpoint.superstep,
+        phase: event.checkpoint.phase,
+        completed: event.checkpoint.completedNodeIds,
+        next: event.checkpoint.nextNodeIds
+      });
+      return;
+    }
+    if (event.kind === "workflow.step.finished" && event.nodeId) {
+      logger.event("workflow.step.finished", {
+        issueKey,
+        nodeId: event.nodeId,
+        superstep: event.superstep ?? null
+      });
+      return;
+    }
+    if (event.kind === "workflow.failed") {
+      logger.event("workflow.failed", { issueKey, error: event.error ?? "unknown" });
+    }
+  };
+}
+
+/**
+ * Build the per-issue workflow: scout branch, Tirion fix, Reviewer agent, commit, verify
+ * (tests + SonarQube quality gate), publish (PR only when green), and record the result.
+ * Every tool returns a shaped result instead of throwing, so one failed issue is recorded
+ * as a failure and never takes the night down.
+ */
+export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
+  workflow: OmegaWorkflow;
+  agents: AgentSpec[];
+  tools: ToolDefinition[];
+} {
+  const { config, logger, date } = deps;
+
+  const prepareBranchTool = tool({
+    name: "prepare_branch",
+    description: "Create or reuse the git branch for one SonarQube issue.",
+    inputSchema: { issueKey: "string" },
+    execute: async ({ issueKey }: { issueKey: string }) => {
+      try {
+        const state = await prepareBranch(config, issueKey);
+        logger.event("scout.branch", { issueKey, branch: state.branch, created: state.created });
+        return { ok: true, branch: state.branch, created: state.created, error: "" };
+      } catch (error) {
+        return { ok: false, branch: "", created: false, error: String(error) };
+      }
+    }
+  });
+
+  const tirionFixTool = tool({
+    name: "tirion_fix",
+    description:
+      "Ask the Tirion coding agent to fix one SonarQube issue in the repository working tree. " +
+      "Runs `tirion --prompt ... --format result-json --prompt-permission-mode fail-on-ask`.",
+    inputSchema: { issueKey: "string", rule: "string", message: "string", file: "string", line: "number" },
+    execute: async (input: { issueKey: string; rule: string; message: string; file: string; line: number }) => {
+      logger.event("tirion.fix.start", { issueKey: input.issueKey, file: input.file, rule: input.rule });
+      if (config.mock) {
+        await delay(config.stepDelayMs);
+        const result = {
+          ok: true,
+          exitCode: 0,
+          outcome: "completed",
+          finalText: `mock: resolved ${input.rule} in ${input.file}`,
+          sessionId: `mock-session-${input.issueKey}`,
+          durationMs: config.stepDelayMs
+        };
+        logger.event("tirion.fix.done", { issueKey: input.issueKey, ...result });
+        return result;
+      }
+      const result = await runTirion({
+        bin: config.tirionBin,
+        prompt: buildFixPrompt({
+          key: input.issueKey,
+          rule: input.rule,
+          message: input.message,
+          file: input.file,
+          line: input.line
+        }),
+        cwd: config.repoRoot,
+        timeoutMs: config.tirionTimeoutMs,
+        retries: config.tirionRetries,
+        onRetry: (attempt, failed) =>
+          logger.event("tirion.retry", {
+            issueKey: input.issueKey,
+            attempt,
+            exitCode: failed.exitCode,
+            outcome: failed.outcome
+          })
+      });
+      const shaped = {
+        ok: result.ok,
+        exitCode: result.exitCode ?? -1,
+        outcome: result.outcome,
+        finalText: result.finalText.slice(0, 4_000),
+        sessionId: result.sessionId,
+        durationMs: result.durationMs,
+        attempts: result.attempts
+      };
+      logger.event("tirion.fix.done", { issueKey: input.issueKey, ...shaped, stderrTail: result.stderrTail.slice(-300) });
+      return shaped;
+    }
+  });
+
+  const diffTool = tool({
+    name: "diff_pending",
+    description: "Return the pending working-tree diff for the Reviewer agent to inspect.",
+    inputSchema: {},
+    execute: async () => {
+      if (config.mock) {
+        await delay(Math.min(config.stepDelayMs, 150));
+        return { diff: "diff --git a/src/greet.ts b/src/greet.ts\n- const unused = 1;\n+ // removed unused variable" };
+      }
+      try {
+        const result = await runCommand("git", ["diff", "--no-color"], { cwd: config.repoRoot, timeoutMs: 30_000 });
+        return { diff: result.stdout.slice(0, 8_000) || "(no pending diff)" };
+      } catch (error) {
+        return { diff: `(diff unavailable: ${String(error)})` };
+      }
+    }
+  });
+
+  const commitTool = tool({
+    name: "commit_push",
+    description: "Stage, commit and push the current branch after the Reviewer approved the diff. Idempotent.",
+    inputSchema: { issueKey: "string", branch: "string" },
+    execute: async ({ issueKey, branch }: { issueKey: string; branch: string }) => {
+      if (!branch) return { committed: false, pushed: false, changedFiles: [] as string[], error: "no branch" };
+      try {
+        const state = await commitAndPush(config, branch, issueKey);
+        logger.event("git.commit", { issueKey, branch, ...state });
+        return { committed: state.committed, pushed: state.pushed, changedFiles: state.changedFiles, error: "" };
+      } catch (error) {
+        return { committed: false, pushed: false, changedFiles: [] as string[], error: String(error) };
+      }
+    }
+  });
+
+  const verifyTool = tool({
+    name: "verify_issue",
+    description:
+      "Run the project's test command on the branch, then wait for the SonarQube Cloud quality gate on that branch. " +
+      "Both must pass before a pull request is allowed.",
+    inputSchema: { issueKey: "string", branch: "string" },
+    execute: async ({ issueKey, branch }: { issueKey: string; branch: string }) => {
+      logger.event("verify.start", { issueKey, branch });
+      if (config.mock) {
+        await delay(config.stepDelayMs);
+        const failing = issueKey === "mock-issue-3" || !branch;
+        const result = {
+          passed: !failing,
+          testsOk: true,
+          gateStatus: failing ? "ERROR" : "OK",
+          output: failing ? "mock: quality gate failed on new cognitive complexity" : "mock: tests and quality gate passed"
+        };
+        logger.event("verify.done", { issueKey, ...result });
+        return result;
+      }
+      let testsOk = false;
+      try {
+        const tests = await runTests(config);
+        testsOk = tests.ok;
+        if (!tests.ok) {
+          const result = { passed: false, testsOk: false, gateStatus: "NOT_RUN", output: tests.output };
+          logger.event("verify.done", { issueKey, ...result });
+          return result;
+        }
+        const gate = await waitForGate(config, branch, {
+          timeoutMs: config.gateTimeoutMs,
+          intervalMs: config.gateIntervalMs
+        });
+        const result = {
+          passed: gate.status === "OK",
+          testsOk: true,
+          gateStatus: gate.status,
+          output: `tests passed; gate ${gate.status}`
+        };
+        logger.event("verify.done", { issueKey, ...result, conditions: gate.conditions as unknown as JsonValue });
+        return result;
+      } catch (error) {
+        const result = {
+          passed: false,
+          testsOk,
+          gateStatus: "ERROR",
+          output: `verification error: ${String(error)}`
+        };
+        logger.event("verify.done", { issueKey, ...result });
+        return result;
+      }
+    }
+  });
+
+  const publishTool = tool({
+    name: "publish_issue",
+    description:
+      "Record the issue outcome. Opens a pull request only when the fix applied, the Reviewer approved, tests passed " +
+      "and the SonarQube quality gate is OK. Always returns the branch to the base branch.",
+    inputSchema: {
+      issueKey: "string",
+      rule: "string",
+      message: "string",
+      file: "string",
+      branch: "string",
+      review: "string",
+      fixOk: "boolean",
+      fixOutcome: "string",
+      fixExitCode: "number",
+      fixSessionId: "string",
+      fixFinalText: "string",
+      fixDurationMs: "number",
+      committed: "boolean",
+      changedFiles: ["string"],
+      testsOk: "boolean",
+      gateStatus: "string",
+      passed: "boolean"
+    },
+    execute: async (input: {
+      issueKey: string;
+      rule: string;
+      message: string;
+      file: string;
+      branch: string;
+      review: string;
+      fixOk: boolean;
+      fixOutcome: string;
+      fixExitCode: number;
+      fixSessionId: string;
+      fixFinalText: string;
+      fixDurationMs: number;
+      committed: boolean;
+      changedFiles: string[];
+      testsOk: boolean;
+      gateStatus: string;
+      passed: boolean;
+    }): Promise<JsonValue> => {
+      const rawReview = String(input.review ?? "").trim();
+      // Fail closed: only an explicit APPROVE from the Reviewer allows commit/PR.
+      // In mock mode the keyless echo model cannot follow the one-line instruction, so
+      // the review is treated as approved to exercise the full workflow shape.
+      const parsed = parseReview(rawReview);
+      const mockUnparseable = config.mock && !/^(APPROVE|REJECT)\b/i.test(rawReview);
+      const review = mockUnparseable ? "APPROVE (mock reviewer)" : parsed.text;
+      const reviewApproved = mockUnparseable ? true : parsed.verdict === "approve";
+      const alreadyFixed = loadAllResults(config, date).filter((result) => result.outcome === "fixed").length;
+
+      let outcome: IssueOutcome;
+      let prUrl: string | null = null;
+      let note = "";
+
+      if (!input.fixOk) {
+        outcome = "tirion-failed";
+        note = `Tirion exited ${input.fixExitCode} (${input.fixOutcome}). Branch ${input.branch || "(none)"} left for review.`;
+      } else if (!input.committed) {
+        outcome = "no-change";
+        note = "Tirion finished without changing any file.";
+      } else if (!reviewApproved) {
+        outcome = "review-rejected";
+        note = `Reviewer did not approve the diff: ${review || "(empty response)"}`;
+      } else if (!input.testsOk) {
+        outcome = "tests-failed";
+        note = `Tests failed on ${input.branch}.`;
+      } else if (!input.passed) {
+        outcome = "gate-failed";
+        note = `Tests passed but the SonarQube quality gate is ${input.gateStatus}.`;
+      } else if (alreadyFixed >= config.maxPrs) {
+        outcome = "pr-cap-reached";
+        note = `Nightly PR cap (${config.maxPrs}) reached; branch ${input.branch} left ready for a human.`;
+      } else {
+        const body = [
+          `## Night Shift fix for \`${input.issueKey}\``,
+          "",
+          `**Issue:** ${input.rule} — ${input.message}`,
+          `**File:** \`${input.file}\``,
+          `**Fixed by:** Tirion (session \`${input.fixSessionId || "n/a"}\`)`,
+          `**Reviewer:** ${review}`,
+          "",
+          "### Verification",
+          `- Tests: passed`,
+          `- SonarQube quality gate: ${input.gateStatus}`,
+          "",
+          "_Opened automatically by the Night Shift crew. Nothing merges until the gate is green._"
+        ].join("\n");
+        const pr = await openPullRequest(config, input.branch, `fix(sonar): ${input.issueKey}`, body);
+        if (pr.opened || pr.existing) {
+          outcome = "fixed";
+          prUrl = pr.url;
+          note = pr.existing ? `Reused existing PR ${pr.url}` : `Opened PR ${pr.url}`;
+        } else {
+          outcome = "error";
+          note = `Could not open a PR: ${pr.output.slice(-300)}`;
+        }
+      }
+
+      const result: IssueResult = {
+        issueKey: input.issueKey,
+        rule: input.rule,
+        message: input.message,
+        file: input.file,
+        outcome,
+        branch: input.branch,
+        changedFiles: input.changedFiles,
+        testsOk: input.testsOk,
+        gateStatus: input.gateStatus,
+        prUrl,
+        review,
+        note,
+        tirion: {
+          ok: input.fixOk,
+          exitCode: input.fixExitCode,
+          outcome: input.fixOutcome,
+          sessionId: input.fixSessionId,
+          durationMs: input.fixDurationMs,
+          finalText: input.fixFinalText
+        },
+        at: new Date().toISOString()
+      };
+
+      saveIssueResult(config, date, result);
+      logger.event("issue.published", {
+        issueKey: result.issueKey,
+        outcome: result.outcome,
+        prUrl: result.prUrl,
+        gateStatus: result.gateStatus,
+        testsOk: result.testsOk
+      });
+
+      await returnToBase(config);
+      // IssueResult is plain JSON; cast satisfies the tool contract's JsonValue return type.
+      return result as unknown as JsonValue;
+    }
+  });
+
+  const reviewer = buildReviewer(config);
+
+  const workflow = defineWorkflow({
+    id: "nightshift-fix-issue",
+    name: "Night Shift: fix one SonarQube issue",
+    steps: [
+      inputStep("issue"),
+      toolStep("branch", prepareBranchTool, {
+        arguments: { issueKey: "{{input.key}}" },
+        failOnError: false
+      }),
+      toolStep("fix", tirionFixTool, {
+        arguments: {
+          issueKey: "{{input.key}}",
+          rule: "{{input.rule}}",
+          message: "{{input.message}}",
+          file: "{{input.file}}",
+          line: "{{input.line}}"
+        },
+        failOnError: false
+      }),
+      toolStep("diff", diffTool, { failOnError: false }),
+      agentStep("review", reviewer, {
+        input:
+          "Review one autonomous fix.\n" +
+          "Issue {{input.key}} ({{input.rule}}): {{input.message}}\n" +
+          "File: {{input.file}}\n" +
+          "Diff:\n{{nodes.diff.content.diff}}\n\n" +
+          "Reply with one line: APPROVE or REJECT: <short reason>.",
+        retry: { maxAttempts: 2, backoffMs: 2_000 },
+        // Fail closed: a Reviewer that cannot answer must never approve a diff.
+        onError: () => ({
+          update: { content: "REJECT: reviewer agent failed; failing closed." }
+        })
+      }),
+      toolStep("commit", commitTool, {
+        arguments: { issueKey: "{{input.key}}", branch: "{{nodes.branch.content.branch}}" },
+        failOnError: false
+      }),
+      toolStep("verify", verifyTool, {
+        arguments: { issueKey: "{{input.key}}", branch: "{{nodes.branch.content.branch}}" },
+        failOnError: false
+      }),
+      toolStep("publish", publishTool, {
+        arguments: {
+          issueKey: "{{input.key}}",
+          rule: "{{input.rule}}",
+          message: "{{input.message}}",
+          file: "{{input.file}}",
+          branch: "{{nodes.branch.content.branch}}",
+          review: "{{nodes.review.content}}",
+          fixOk: "{{nodes.fix.content.ok}}",
+          fixOutcome: "{{nodes.fix.content.outcome}}",
+          fixExitCode: "{{nodes.fix.content.exitCode}}",
+          fixSessionId: "{{nodes.fix.content.sessionId}}",
+          fixFinalText: "{{nodes.fix.content.finalText}}",
+          fixDurationMs: "{{nodes.fix.content.durationMs}}",
+          committed: "{{nodes.commit.content.committed}}",
+          changedFiles: "{{nodes.commit.content.changedFiles}}",
+          testsOk: "{{nodes.verify.content.testsOk}}",
+          gateStatus: "{{nodes.verify.content.gateStatus}}",
+          passed: "{{nodes.verify.content.passed}}"
+        },
+        failOnError: false
+      }),
+      outputStep("result", { inputFrom: "nodes.publish.content" })
+    ]
+  });
+
+  return {
+    workflow,
+    agents: [reviewer.spec],
+    tools: [prepareBranchTool, tirionFixTool, diffTool, commitTool, verifyTool, publishTool]
+  };
+}
+
+export interface IssueRunSummary {
+  issueKey: string;
+  status: string;
+  resumedFrom: number | null;
+  result: IssueResult | undefined;
+}
+
+/** Run or resume the workflow for one issue, persisting checkpoints as it goes. */
+export async function runIssue(
+  deps: IssueWorkflowDeps,
+  issue: NightIssue
+): Promise<IssueRunSummary> {
+  const { config, logger, date } = deps;
+  const existing = loadIssueResult(config, date, issue.key);
+  if (existing) {
+    return { issueKey: issue.key, status: "cached", resumedFrom: null, result: existing };
+  }
+
+  const { workflow, agents, tools } = buildIssueWorkflow(deps);
+  const runtime = createRuntime(config, tools);
+  const ckptFile = checkpointPath(config, date, issue.key);
+  const runner = new AgentWorkflowRunner({
+    runtime,
+    agents,
+    // Our tool steps are idempotent (deterministic branch names, existing-PR lookup, atomic result
+    // files), so an in-flight step is deliberately re-run on resume instead of being refused by the
+    // tool journal. `false` records that choice and silences the absent-journal warning.
+    journal: false,
+    onEvent: checkpointSaver(ckptFile, logger, issue.key)
+  });
+
+  const saved = readJson<SavedCheckpoint>(ckptFile);
+  const input = { input: issueInput(issue) as JsonValue };
+
+  let run;
+  if (saved?.checkpoint && saved.checkpoint.phase !== "finished") {
+    logger.event("issue.resume", {
+      issueKey: issue.key,
+      superstep: saved.checkpoint.superstep,
+      completed: saved.checkpoint.completedNodeIds,
+      next: saved.checkpoint.nextNodeIds
+    });
+    run = await runner.resume(workflow.workflow, input, { checkpoint: saved.checkpoint });
+  } else {
+    logger.event("issue.start", { issueKey: issue.key, rule: issue.rule, file: issue.file });
+    run = await runner.run(workflow.workflow, input);
+  }
+
+  logger.event("issue.workflow.finished", { issueKey: issue.key, status: run.status });
+  const result = loadIssueResult(config, date, issue.key);
+  return {
+    issueKey: issue.key,
+    status: run.status,
+    resumedFrom: saved?.checkpoint?.superstep ?? null,
+    result
+  };
+}

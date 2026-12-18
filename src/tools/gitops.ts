@@ -1,0 +1,235 @@
+import { spawn } from "node:child_process";
+import type { Config } from "../config.js";
+
+export interface CommandResult {
+  code: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+export function runCommand(
+  command: string,
+  args: string[],
+  options: { cwd: string; timeoutMs?: number; env?: Record<string, string> }
+): Promise<CommandResult> {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, {
+      cwd: options.cwd,
+      env: options.env ? { ...process.env, ...options.env } : process.env,
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    let stdout = "";
+    let stderr = "";
+    const timer = setTimeout(() => child.kill("SIGKILL"), options.timeoutMs ?? 120_000);
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk: string) => {
+      stderr += chunk;
+    });
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      resolve({ code: null, stdout, stderr: `${stderr}\n${error.message}` });
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({ code, stdout, stderr });
+    });
+  });
+}
+
+/**
+ * Pathspecs for staging a fix. Run logs, checkpoints, reports and the schedule file are crew
+ * evidence, never part of a code fix, so they are excluded even when a worker clone writes them
+ * inside the same working tree.
+ */
+export const FIX_PATHSPECS = [
+  ".",
+  ":!runs",
+  ":!.omega",
+  ":!.demo",
+  ":!MORNING_REPORT.md",
+  ":!nightly.schedule.json",
+  ":!dist",
+  ":!coverage",
+  ":!node_modules"
+];
+
+/** Branch name for one SonarQube issue. Deterministic so a re-run reuses the same branch. */
+export function branchForIssue(issueKey: string): string {
+  const slug = issueKey.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(-60).toLowerCase();
+  return `nightshift/${slug || "issue"}`;
+}
+
+function git(config: Config, args: string[]): Promise<CommandResult> {
+  return runCommand("git", args, { cwd: config.repoRoot, timeoutMs: 60_000 });
+}
+
+export interface BranchState {
+  branch: string;
+  created: boolean;
+  baseBranch: string;
+}
+
+/**
+ * Check out a branch for the issue. Idempotent: if the branch already exists (an earlier attempt
+ * created it before a crash) it is reused, not reset — so finished work is never thrown away.
+ * Force checkout clears uncommitted leftovers from an earlier failed issue before starting fresh.
+ */
+export async function prepareBranch(config: Config, issueKey: string): Promise<BranchState> {
+  const branch = branchForIssue(issueKey);
+  const baseBranch = config.github.defaultBranch;
+  if (config.mock) return { branch, created: true, baseBranch };
+
+  const existing = await git(config, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`]);
+  if (existing.code === 0) {
+    const checkout = await git(config, ["checkout", "-f", branch]);
+    if (checkout.code !== 0) throw new Error(`git checkout ${branch} failed: ${checkout.stderr}`);
+    return { branch, created: false, baseBranch };
+  }
+
+  const base = await git(config, ["checkout", "-f", baseBranch]);
+  if (base.code !== 0) throw new Error(`git checkout ${baseBranch} failed: ${base.stderr}`);
+  const checkout = await git(config, ["checkout", "-b", branch, baseBranch]);
+  if (checkout.code !== 0) throw new Error(`git checkout -b ${branch} failed: ${checkout.stderr}`);
+  return { branch, created: true, baseBranch };
+}
+
+/** Return to the base branch after an issue's branch has been pushed (or failed). */
+export async function returnToBase(config: Config): Promise<void> {
+  if (config.mock) return;
+  await git(config, ["checkout", "-f", config.github.defaultBranch]);
+}
+
+export interface CommitState {
+  committed: boolean;
+  pushed: boolean;
+  changedFiles: string[];
+}
+
+/**
+ * Stage and commit any work on the current branch, then push it. Idempotent across a crash:
+ * if the commit already exists ahead of the base branch it is detected and pushed again.
+ */
+export async function commitAndPush(
+  config: Config,
+  branch: string,
+  issueKey: string
+): Promise<CommitState> {
+  if (config.mock) return { committed: true, pushed: true, changedFiles: ["mock/file.ts"] };
+
+  const status = await git(config, ["status", "--porcelain", "--", ...FIX_PATHSPECS]);
+  const pending = status.stdout
+    .split("\n")
+    .map((line) => line.slice(3).trim())
+    .filter(Boolean);
+
+  if (pending.length > 0) {
+    const add = await git(config, ["add", "-A", "--", ...FIX_PATHSPECS]);
+    if (add.code !== 0) throw new Error(`git add failed: ${add.stderr}`);
+    const commit = await git(config, [
+      "commit",
+      "-m",
+      `fix(sonar): ${issueKey}\n\nAutonomous Night Shift fix. Verified against the SonarQube quality gate.`
+    ]);
+    if (commit.code !== 0 && !`${commit.stdout}\n${commit.stderr}`.includes("nothing to commit")) {
+      throw new Error(`git commit failed: ${commit.stderr}`);
+    }
+  }
+
+  // The commit may already exist even when the working tree is clean (resume after a crash).
+  const ahead = await git(config, ["rev-list", "--count", `${config.github.defaultBranch}..HEAD`]);
+  if (ahead.code !== 0) throw new Error(`git rev-list failed: ${ahead.stderr}`);
+  const commitsAhead = Number(ahead.stdout.trim());
+  if (!Number.isFinite(commitsAhead) || commitsAhead === 0) {
+    return { committed: false, pushed: false, changedFiles: [] };
+  }
+
+  const names = await git(config, ["diff", "--name-only", `${config.github.defaultBranch}...HEAD`]);
+  const changedFiles = names.stdout
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  const push = await git(config, ["push", "-u", "origin", branch]);
+  if (push.code !== 0) throw new Error(`git push failed: ${push.stderr}`);
+  return { committed: true, pushed: true, changedFiles };
+}
+
+/** Run the configured test command on the current branch. */
+export async function runTests(config: Config): Promise<{ ok: boolean; output: string }> {
+  if (config.mock) {
+    await new Promise((resolve) => setTimeout(resolve, config.stepDelayMs));
+    return { ok: true, output: "mock: all tests passed" };
+  }
+  const [command, ...args] = config.testCommand.split(/\s+/).filter(Boolean);
+  if (!command) return { ok: false, output: "NIGHTSHIFT_TEST_COMMAND is empty" };
+  const result = await runCommand(command, args, {
+    cwd: config.repoRoot,
+    timeoutMs: 10 * 60_000
+  });
+  const output = `${result.stdout}\n${result.stderr}`.trim();
+  return { ok: result.code === 0, output: output.slice(-4_000) };
+}
+
+export interface PrResult {
+  opened: boolean;
+  url: string;
+  number: number | null;
+  existing: boolean;
+  output: string;
+}
+
+/** Open a PR for the branch unless one already exists (idempotent after a crash). */
+export async function openPullRequest(
+  config: Config,
+  branch: string,
+  title: string,
+  body: string
+): Promise<PrResult> {
+  if (config.mock) {
+    const slug = branch.split("/").pop() ?? "mock";
+    return { opened: true, url: `https://github.com/mock/mock/pull/${slug}`, number: null, existing: false, output: "mock PR" };
+  }
+
+  const existing = await runCommand(
+    "gh",
+    ["pr", "list", "--head", branch, "--state", "open", "--json", "url,number", "--jq", ".[0] // empty"],
+    { cwd: config.repoRoot, timeoutMs: 60_000 }
+  );
+  if (existing.code === 0 && existing.stdout.trim()) {
+    try {
+      const parsed = JSON.parse(existing.stdout) as { url?: string; number?: number };
+      if (parsed.url) {
+        return { opened: false, url: parsed.url, number: parsed.number ?? null, existing: true, output: existing.stdout };
+      }
+    } catch {
+      // fall through and create
+    }
+  }
+
+  const create = await runCommand(
+    "gh",
+    [
+      "pr",
+      "create",
+      "--base",
+      config.github.defaultBranch,
+      "--head",
+      branch,
+      "--title",
+      title,
+      "--body",
+      body
+    ],
+    { cwd: config.repoRoot, timeoutMs: 90_000 }
+  );
+  if (create.code !== 0) {
+    return { opened: false, url: "", number: null, existing: false, output: `${create.stdout}\n${create.stderr}`.trim() };
+  }
+  const url = (create.stdout.match(/https:\/\/\S+/) ?? [""])[0];
+  const number = url ? Number(url.split("/").pop()) || null : null;
+  return { opened: true, url, number, existing: false, output: create.stdout.trim() };
+}

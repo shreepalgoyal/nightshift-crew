@@ -1,0 +1,38 @@
+{
+  "name": "nightshift-crew",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "An overnight AI agent crew that reads SonarQube issues, has Tirion fix the safe ones, verifies every fix against the quality gate, and opens a PR only when it is green.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "plan": "tsx src/cli.ts plan",
+    "run": "tsx src/cli.ts run",
+    "resume": "tsx src/cli.ts resume",
+    "tick": "tsx src/cli.ts tick",
+    "shift": "tsx src/cli.ts shift",
+    "report": "tsx src/cli.ts report",
+    "status": "tsx src/cli.ts status",
+    "doctor": "tsx src/cli.ts doctor",
+    "demo": "tsx src/cli.ts demo"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "^1.5.0",
+    "@future-agi/omega-memory": "^1.5.0",
+    "@future-agi/omega-sdk": "^1.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,202 @@
+import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import type { Config } from "./config.js";
+import { createRunLogger, nightDate, type RunLogger } from "./logger.js";
+import {
+  loadAllResults,
+  loadIssueResult,
+  lockPath,
+  planPath,
+  readJson,
+  writeJsonAtomic,
+  type IssueResult,
+  type NightPlan
+} from "./state.js";
+import { isSafeToFix, listIssues, normalizeIssue } from "./tools/sonar.js";
+import { writeReport, type ReportOutcome } from "./report.js";
+import { runIssue } from "./workflow.js";
+
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Returns a release function, or null when another live process holds the lock. */
+export function acquireLock(config: Config): (() => void) | null {
+  const path = lockPath(config);
+  if (existsSync(path)) {
+    let stale = false;
+    try {
+      const age = Date.now() - statSync(path).mtimeMs;
+      let pid = 0;
+      try {
+        pid = (JSON.parse(readFileSync(path, "utf8")) as { pid?: number }).pid ?? 0;
+      } catch {
+        pid = 0;
+      }
+      stale = age > config.lockStaleMs || !pid || !pidAlive(pid);
+    } catch {
+      stale = true;
+    }
+    if (!stale) return null;
+    try {
+      unlinkSync(path);
+    } catch {
+      // another process may have removed it
+    }
+  }
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
+  return () => {
+    try {
+      unlinkSync(path);
+    } catch {
+      // already gone
+    }
+  };
+}
+
+/**
+ * Scan SonarQube and return tonight's plan. An existing plan is reused but refreshed: newer safe
+ * issues that appeared since the last tick are appended while there is room under maxIssues.
+ */
+export async function planNight(
+  config: Config,
+  logger: RunLogger,
+  date: string
+): Promise<NightPlan> {
+  const existing = readJson<NightPlan>(planPath(config, date));
+  if (existing) return refreshPlan(config, logger, existing);
+
+  logger.event("scout.scan.start", { date, projectKey: config.sonar.projectKey || "mock" });
+  const raw = await listIssues(config, config.maxIssues * 3);
+  const selected = raw
+    .filter(isSafeToFix)
+    .map(normalizeIssue)
+    .slice(0, config.maxIssues);
+
+  const plan: NightPlan = {
+    date,
+    createdAt: new Date().toISOString(),
+    baseBranch: config.github.defaultBranch,
+    scanned: raw.length,
+    issues: selected.map((issue) => ({ ...issue, status: "pending", attempts: 0 }))
+  };
+  writeJsonAtomic(planPath(config, date), plan);
+  logger.event("scout.plan", {
+    date,
+    scanned: raw.length,
+    selected: selected.length,
+    issues: selected.map((issue) => issue.key)
+  });
+  return plan;
+}
+
+async function refreshPlan(config: Config, logger: RunLogger, plan: NightPlan): Promise<NightPlan> {
+  if (plan.issues.length >= config.maxIssues) {
+    logger.event("scout.refresh", { date: plan.date, scanned: plan.scanned, added: 0, issues: [], full: true });
+    return plan;
+  }
+  try {
+    const raw = await listIssues(config, config.maxIssues * 3);
+    const known = new Set(plan.issues.map((issue) => issue.key));
+    const fresh = raw
+      .filter(isSafeToFix)
+      .map(normalizeIssue)
+      .filter((issue) => !known.has(issue.key));
+    const room = Math.max(0, config.maxIssues - plan.issues.length);
+    const added = fresh.slice(0, room).map((issue) => ({ ...issue, status: "pending" as const, attempts: 0 }));
+    plan.scanned = raw.length;
+    if (added.length > 0) plan.issues.push(...added);
+    writeJsonAtomic(planPath(config, plan.date), plan);
+    logger.event("scout.refresh", {
+      date: plan.date,
+      scanned: raw.length,
+      added: added.length,
+      issues: added.map((issue) => issue.key)
+    });
+  } catch (error) {
+    logger.event("scout.refresh.failed", {
+      date: plan.date,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+  return plan;
+}
+
+export interface NightOutcome {
+  date: string;
+  plan: NightPlan;
+  results: IssueResult[];
+  report: ReportOutcome;
+}
+
+export async function runNight(config: Config, date = nightDate(), now = new Date()): Promise<NightOutcome> {
+  const logger = createRunLogger(config.runsDir, now);
+  const release = acquireLock(config);
+  if (!release) {
+    logger.event("night.skipped", { date, reason: "lock-held" });
+    throw new Error("Another Night Shift process is already running (lock held).");
+  }
+
+  try {
+    logger.event("night.start", {
+      date,
+      model: config.model,
+      mock: config.mock,
+      pid: process.pid
+    });
+
+    const plan = await planNight(config, logger, date);
+
+    for (const issue of plan.issues) {
+      if (issue.status === "done" || issue.status === "failed") continue;
+
+      // Already published before a crash: adopt the result, never redo the work.
+      const cached = loadIssueResult(config, date, issue.key);
+      if (!cached) {
+        issue.status = "in_progress";
+        issue.attempts += 1;
+        writeJsonAtomic(planPath(config, date), plan);
+        try {
+          await runIssue({ config, logger, date }, issue);
+        } catch (error) {
+          logger.event("issue.error", { issueKey: issue.key, error: String(error) });
+          issue.status = "failed";
+          writeJsonAtomic(planPath(config, date), plan);
+          continue;
+        }
+      }
+
+      const result = loadIssueResult(config, date, issue.key);
+      if (result) {
+        issue.result = result;
+        issue.status = result.outcome === "fixed" ? "done" : "failed";
+      } else {
+        issue.status = "failed";
+      }
+      writeJsonAtomic(planPath(config, date), plan);
+      logger.event("issue.final", {
+        issueKey: issue.key,
+        status: issue.status,
+        outcome: result?.outcome ?? "error"
+      });
+    }
+
+    const results = loadAllResults(config, date);
+    const report = await writeReport(config, logger, plan, results);
+    logger.event("night.finished", {
+      date,
+      issues: results.length,
+      fixed: report.fixed,
+      needsAttention: report.needsAttention
+    });
+    return { date, plan, results, report };
+  } finally {
+    release();
+  }
+}

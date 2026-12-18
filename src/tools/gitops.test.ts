@@ -1,0 +1,162 @@
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { git, initGitRepo, mockConfig, tempDir } from "../test-utils.js";
+import {
+  branchForIssue,
+  commitAndPush,
+  FIX_PATHSPECS,
+  openPullRequest,
+  prepareBranch,
+  returnToBase,
+  runCommand,
+  runTests
+} from "./gitops.js";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("branchForIssue", () => {
+  it("builds a deterministic, filesystem-safe branch name", () => {
+    expect(branchForIssue("AYabc123")).toBe("nightshift/ayabc123");
+    expect(branchForIssue("typescript:S1854:src/a.ts")).toBe("nightshift/typescript-s1854-src-a-ts");
+    expect(branchForIssue("!!!")).toBe("nightshift/issue");
+  });
+});
+
+describe("mock mode", () => {
+  const config = mockConfig("/tmp/gitops-mock");
+
+  it("short-circuits git, tests and PR calls with canned values", async () => {
+    expect(await prepareBranch(config, "AY-1")).toEqual({ branch: "nightshift/ay-1", created: true, baseBranch: "main" });
+    await expect(returnToBase(config)).resolves.toBeUndefined();
+    expect(await commitAndPush(config, "nightshift/ay-1", "AY-1")).toEqual({
+      committed: true,
+      pushed: true,
+      changedFiles: ["mock/file.ts"]
+    });
+    await expect(runTests(config)).resolves.toMatchObject({ ok: true });
+    const pr = await openPullRequest(config, "nightshift/ay-1", "fix", "body");
+    expect(pr).toMatchObject({ opened: true, url: "https://github.com/mock/mock/pull/ay-1", number: null, existing: false });
+  });
+});
+
+describe("live git operations against a temp repo", () => {
+  async function setup() {
+    const root = tempDir("nightshift-git-");
+    const { origin } = await initGitRepo(root);
+    const work = join(root, "work");
+    const config = mockConfig(work, {
+      mock: false,
+      github: { repo: "owner/repo", defaultBranch: "main" },
+      testCommand: "true"
+    });
+    return { root, origin, work, config };
+  }
+
+  it("creates, reuses and cleans the issue branch", async () => {
+    const { config, work } = await setup();
+
+    writeFileSync(join(work, "README.md"), "# dirty leftover from a failed attempt\n");
+    const first = await prepareBranch(config, "AY:1");
+    expect(first).toEqual({ branch: "nightshift/ay-1", created: true, baseBranch: "main" });
+    expect(await git(work, ["rev-parse", "--abbrev-ref", "HEAD"])).toBe("nightshift/ay-1");
+    expect(await git(work, ["status", "--porcelain"])).toBe("");
+
+    await returnToBase(config);
+    expect(await git(work, ["rev-parse", "--abbrev-ref", "HEAD"])).toBe("main");
+
+    const again = await prepareBranch(config, "AY:1");
+    expect(again).toEqual({ branch: "nightshift/ay-1", created: false, baseBranch: "main" });
+    expect(await git(work, ["rev-parse", "--abbrev-ref", "HEAD"])).toBe("nightshift/ay-1");
+  });
+
+  it("commits only fix files, excludes crew artifacts, pushes, and is idempotent across a resume", async () => {
+    const { config, work, origin } = await setup();
+    const branch = (await prepareBranch(config, "AY:1")).branch;
+
+    writeFileSync(join(work, "src-fix.ts"), "export const fixed = true;\n");
+    writeFileSync(join(work, "MORNING_REPORT.md"), "# report\n");
+    writeFileSync(join(work, "nightly.schedule.json"), "{}\n");
+    for (const dir of ["runs", ".omega", ".demo", "coverage", "dist"]) mkdirSync(join(work, dir), { recursive: true });
+    writeFileSync(join(work, "runs", "2026-12-19.jsonl"), "{}\n");
+    writeFileSync(join(work, ".omega", "state.json"), "{}\n");
+    writeFileSync(join(work, ".demo", "demo.txt"), "x\n");
+    writeFileSync(join(work, "coverage", "lcov.info"), "x\n");
+    writeFileSync(join(work, "dist", "out.js"), "x\n");
+
+    const state = await commitAndPush(config, branch, "AY:1");
+    expect(state).toEqual({ committed: true, pushed: true, changedFiles: ["src-fix.ts"] });
+
+    const committedFiles = (await git(origin, ["show", "--name-only", "--format=", `refs/heads/${branch}`])).split("\n").filter(Boolean).sort();
+    expect(committedFiles).toEqual(["src-fix.ts"]);
+    expect(FIX_PATHSPECS).toContain(":!runs");
+    expect(FIX_PATHSPECS).toContain(":!MORNING_REPORT.md");
+
+    // Simulate a crash between commit and checkpoint: the step runs again with a clean tree.
+    const beforeResume = await git(origin, ["rev-parse", `refs/heads/${branch}`]);
+    const resumed = await commitAndPush(config, branch, "AY:1");
+    expect(resumed).toEqual({ committed: true, pushed: true, changedFiles: ["src-fix.ts"] });
+    expect(await git(origin, ["rev-parse", `refs/heads/${branch}`])).toBe(beforeResume);
+
+    const unchanged = await prepareBranch(config, "AY:2");
+    expect(unchanged.branch).toBe("nightshift/ay-2");
+    expect(await commitAndPush(config, unchanged.branch, "AY:2")).toEqual({ committed: false, pushed: false, changedFiles: [] });
+  });
+
+  it("runs the configured test command and reports failures", async () => {
+    const { config, work } = await setup();
+    await expect(runTests(config)).resolves.toMatchObject({ ok: true });
+
+    const failing = { ...config, testCommand: "false" };
+    const result = await runTests(failing);
+    expect(result.ok).toBe(false);
+
+    const empty = { ...config, testCommand: "   " };
+    expect((await runTests(empty)).ok).toBe(false);
+    expect(existsSync(join(work, "src-fix.ts"))).toBe(false);
+  });
+
+  it("opens a PR once and reuses the existing one on retry", async () => {
+    const { config, root } = await setup();
+    const binDir = join(root, "bin");
+    mkdirSync(binDir, { recursive: true });
+    const gh = join(binDir, "gh");
+    writeFileSync(
+      gh,
+      [
+        "#!/bin/sh",
+        'if [ "$1" = "pr" ] && [ "$2" = "list" ]; then',
+        '  if [ -f "$FAKE_GH_STATE" ]; then url=$(cat "$FAKE_GH_STATE"); printf \'{"url":"%s","number":42}\' "$url"; fi',
+        "  exit 0",
+        "fi",
+        'if [ "$1" = "pr" ] && [ "$2" = "create" ]; then',
+        '  if [ "$FAKE_GH_FAIL" = "1" ]; then echo "create failed" >&2; exit 1; fi',
+        '  echo "https://github.com/owner/repo/pull/42" > "$FAKE_GH_STATE"',
+        '  echo "https://github.com/owner/repo/pull/42"',
+        "  exit 0",
+        "fi",
+        "exit 2"
+      ].join("\n")
+    );
+    chmodSync(gh, 0o755);
+    vi.stubEnv("PATH", `${binDir}:${process.env.PATH}`);
+    const state = join(root, "gh-state");
+    vi.stubEnv("FAKE_GH_STATE", state);
+    vi.stubEnv("FAKE_GH_FAIL", "0");
+
+    const created = await openPullRequest(config, "nightshift/ay-1", "fix(sonar): AY-1", "body");
+    expect(created).toMatchObject({ opened: true, existing: false, url: "https://github.com/owner/repo/pull/42", number: 42 });
+
+    const existing = await openPullRequest(config, "nightshift/ay-1", "fix(sonar): AY-1", "body");
+    expect(existing).toMatchObject({ opened: false, existing: true, url: "https://github.com/owner/repo/pull/42", number: 42 });
+    expect(readFileSync(state, "utf8")).toContain("/pull/42");
+
+    vi.stubEnv("FAKE_GH_STATE", join(root, "gh-fail-state"));
+    vi.stubEnv("FAKE_GH_FAIL", "1");
+    const failed = await openPullRequest(config, "nightshift/ay-9", "fix(sonar): AY-9", "body");
+    expect(failed).toMatchObject({ opened: false, existing: false, url: "" });
+    expect(failed.output).toContain("create failed");
+  });
+});
