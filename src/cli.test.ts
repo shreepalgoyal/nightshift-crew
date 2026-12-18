@@ -147,6 +147,22 @@ describe("runCli", () => {
     expect(existsSync(parsed.reportPath)).toBe(true);
   });
 
+  it("processes the full mock plan with no pacing when .env sets issues-per-run and spacing", async () => {
+    vi.stubEnv("NIGHTSHIFT_DEMO_STEP_MS", "0");
+    vi.stubEnv("NIGHTSHIFT_ISSUES_PER_RUN", "1");
+    vi.stubEnv("NIGHTSHIFT_ISSUE_SPACING_MS", "5000");
+    try {
+      const root = join(tempDir("nightshift-cli-"), "demo");
+      const io = captureIo();
+      expect(await runCli(["demo", "--root", root, "--json"], io.io)).toBe(0);
+      const parsed = JSON.parse(io.out.join("")) as { results: { issueKey?: string; key?: string }[] };
+      expect(parsed.results).toHaveLength(3);
+      expect(io.out.join("")).toContain("mock-issue-3");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("runs a durable shift in mock mode for a fixed duration", async () => {
     const root = tempDir("nightshift-cli-");
     const io = captureIo();

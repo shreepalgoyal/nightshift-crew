@@ -180,7 +180,10 @@ async function cmdDemo(args: CliArgs, io: CliIo): Promise<void> {
     repoRoot: demoRoot,
     mock: true,
     model: "echo",
-    stepDelayMs: Number(process.env.NIGHTSHIFT_DEMO_STEP_MS ?? 400)
+    stepDelayMs: Number(process.env.NIGHTSHIFT_DEMO_STEP_MS ?? 400),
+    // The offline demo always processes the full mock plan with no pacing delays, even if .env sets them.
+    issuesPerRun: 0,
+    issueSpacingMs: 0
   });
   const date = resolveDate(args);
   const outcome = await runNight(config, date);
