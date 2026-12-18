@@ -135,6 +135,8 @@ export interface NightOutcome {
   report: ReportOutcome;
 }
 
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
 export async function runNight(config: Config, date = nightDate(), now = new Date()): Promise<NightOutcome> {
   const logger = createRunLogger(config.runsDir, now);
   const release = acquireLock(config);
@@ -153,42 +155,63 @@ export async function runNight(config: Config, date = nightDate(), now = new Dat
 
     const plan = await planNight(config, logger, date);
 
-    for (const issue of plan.issues) {
-      if (issue.status === "done" || issue.status === "failed") continue;
-
-      // Already published before a crash: adopt the result, never redo the work.
-      const cached = loadIssueResult(config, date, issue.key);
-      if (!cached) {
-        issue.status = "in_progress";
-        issue.attempts += 1;
-        writeJsonAtomic(planPath(config, date), plan);
-        try {
-          await runIssue({ config, logger, date }, issue);
-        } catch (error) {
-          logger.event("issue.error", { issueKey: issue.key, error: String(error) });
-          issue.status = "failed";
-          writeJsonAtomic(planPath(config, date), plan);
-          continue;
-        }
-      }
-
-      const result = loadIssueResult(config, date, issue.key);
-      if (result) {
-        issue.result = result;
-        issue.status = result.outcome === "fixed" ? "done" : "failed";
-      } else {
-        issue.status = "failed";
-      }
-      writeJsonAtomic(planPath(config, date), plan);
-      logger.event("issue.final", {
-        issueKey: issue.key,
-        status: issue.status,
-        outcome: result?.outcome ?? "error"
+    const finishedIssues = plan.issues.filter((issue) => issue.status === "done" || issue.status === "failed");
+    const skippedFinished = finishedIssues.length;
+    const pending = plan.issues.length - skippedFinished;
+    const resume = skippedFinished > 0 ? { skippedFinished } : undefined;
+    if (skippedFinished > 0) {
+      logger.event("night.resume", {
+        date,
+        skippedFinished,
+        skippedFinishedKeys: finishedIssues.map((issue) => issue.key),
+        pending,
+        budget: config.issuesPerRun
       });
     }
 
+    let processed = 0;
+    for (const issue of plan.issues) {
+      if (issue.status === "done" || issue.status === "failed") continue;
+      if (config.issuesPerRun > 0 && processed >= config.issuesPerRun) break;
+      processed += 1;
+
+      try {
+        // Already published before a crash: adopt the result, never redo the work.
+        const cached = loadIssueResult(config, date, issue.key);
+        if (!cached) {
+          issue.status = "in_progress";
+          issue.attempts += 1;
+          writeJsonAtomic(planPath(config, date), plan);
+          try {
+            await runIssue({ config, logger, date }, issue);
+          } catch (error) {
+            logger.event("issue.error", { issueKey: issue.key, error: String(error) });
+            issue.status = "failed";
+            writeJsonAtomic(planPath(config, date), plan);
+            continue;
+          }
+        }
+
+        const result = loadIssueResult(config, date, issue.key);
+        if (result) {
+          issue.result = result;
+          issue.status = result.outcome === "fixed" ? "done" : "failed";
+        } else {
+          issue.status = "failed";
+        }
+        writeJsonAtomic(planPath(config, date), plan);
+        logger.event("issue.final", {
+          issueKey: issue.key,
+          status: issue.status,
+          outcome: result?.outcome ?? "error"
+        });
+      } finally {
+        if (config.issueSpacingMs > 0) await sleep(config.issueSpacingMs);
+      }
+    }
+
     const results = loadAllResults(config, date);
-    const report = await writeReport(config, logger, plan, results);
+    const report = await writeReport(config, logger, plan, results, resume);
     logger.event("night.finished", {
       date,
       issues: results.length,

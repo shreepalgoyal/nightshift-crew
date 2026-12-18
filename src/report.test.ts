@@ -74,6 +74,17 @@ describe("renderReport", () => {
     expect(text).toContain("did not clear verification tonight");
   });
 
+  it("reports resumed work when finished issues were skipped", () => {
+    const text = renderReport(plan, [fixed], [], { skippedFinished: 2 });
+    expect(text).toContain("| Finished earlier, skipped this run | 2 |");
+    expect(text).toContain(
+      "Resumed from a previous run: 2 finished issue(s) were skipped, so no work was repeated."
+    );
+    expect(text.indexOf("| Picked for tonight |")).toBeLessThan(
+      text.indexOf("| Finished earlier, skipped this run |")
+    );
+  });
+
   it("says nothing failed when everything is green", () => {
     const done: NightPlan = { ...plan, issues: [plan.issues[0]!] };
     const text = renderReport(done, [fixed], []);

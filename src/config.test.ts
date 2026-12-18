@@ -12,6 +12,8 @@ const ENV_KEYS = [
   "NIGHTSHIFT_TEST_COMMAND",
   "NIGHTSHIFT_MAX_ISSUES",
   "NIGHTSHIFT_MAX_PRS",
+  "NIGHTSHIFT_ISSUES_PER_RUN",
+  "NIGHTSHIFT_ISSUE_SPACING_MS",
   "NIGHTSHIFT_INTERVAL_MS",
   "NIGHTSHIFT_POLL_MS",
   "NIGHTSHIFT_GATE_TIMEOUT_MS",
@@ -55,6 +57,8 @@ describe("loadConfig", () => {
     expect(config.tirionRetries).toBe(2);
     expect(config.maxIssues).toBe(8);
     expect(config.maxPrs).toBe(3);
+    expect(config.issuesPerRun).toBe(0);
+    expect(config.issueSpacingMs).toBe(0);
     expect(config.sonar.hostUrl).toBe("https://sonarcloud.io");
   });
 
@@ -82,6 +86,8 @@ describe("loadConfig", () => {
     vi.stubEnv("TIRION_RETRIES", "0");
     vi.stubEnv("NIGHTSHIFT_MAX_ISSUES", "4");
     vi.stubEnv("NIGHTSHIFT_MAX_PRS", "2");
+    vi.stubEnv("NIGHTSHIFT_ISSUES_PER_RUN", "2");
+    vi.stubEnv("NIGHTSHIFT_ISSUE_SPACING_MS", "250");
     vi.stubEnv("NIGHTSHIFT_INTERVAL_MS", "60000");
     vi.stubEnv("NIGHTSHIFT_POLL_MS", "5000");
     vi.stubEnv("NIGHTSHIFT_GATE_TIMEOUT_MS", "9000");
@@ -108,6 +114,8 @@ describe("loadConfig", () => {
     expect(config.tirionRetries).toBe(0);
     expect(config.maxIssues).toBe(4);
     expect(config.maxPrs).toBe(2);
+    expect(config.issuesPerRun).toBe(2);
+    expect(config.issueSpacingMs).toBe(250);
     expect(config.intervalMs).toBe(60_000);
     expect(config.pollMs).toBe(5_000);
     expect(config.gateTimeoutMs).toBe(9_000);

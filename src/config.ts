@@ -17,6 +17,10 @@ export interface Config {
   testCommand: string;
   maxIssues: number;
   maxPrs: number;
+  /** Maximum pending issues to process per run; 0 means unlimited. */
+  issuesPerRun: number;
+  /** Delay in ms between processed issues; 0 means no delay. */
+  issueSpacingMs: number;
   intervalMs: number;
   pollMs: number;
   gateTimeoutMs: number;
@@ -83,6 +87,8 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     testCommand: env("NIGHTSHIFT_TEST_COMMAND", "npm test --silent"),
     maxIssues: num("NIGHTSHIFT_MAX_ISSUES", 8),
     maxPrs: num("NIGHTSHIFT_MAX_PRS", 3),
+    issuesPerRun: num("NIGHTSHIFT_ISSUES_PER_RUN", 0),
+    issueSpacingMs: num("NIGHTSHIFT_ISSUE_SPACING_MS", 0),
     intervalMs: num("NIGHTSHIFT_INTERVAL_MS", DEFAULT_INTERVAL_MS),
     pollMs: num("NIGHTSHIFT_POLL_MS", DEFAULT_POLL_MS),
     gateTimeoutMs: num("NIGHTSHIFT_GATE_TIMEOUT_MS", 10 * 60_000),

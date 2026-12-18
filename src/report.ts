@@ -24,6 +24,7 @@ function timelineLines(config: Config, date: string, limit = 14): string[] {
   if (!existsSync(file)) return [];
   const wanted = new Set([
     "night.start",
+    "night.resume",
     "scout.plan",
     "issue.start",
     "issue.resume",
@@ -42,6 +43,10 @@ function timelineLines(config: Config, date: string, limit = 14): string[] {
         lines.push(`${shortTime(event.at)} issue ${String(event.issueKey)} -> ${String(event.outcome)} (gate ${String(event.gateStatus)})`);
       } else if (event.kind === "issue.resume") {
         lines.push(`${shortTime(event.at)} RESUME ${String(event.issueKey)} from superstep ${String(event.superstep)}`);
+      } else if (event.kind === "night.resume") {
+        lines.push(
+          `${shortTime(event.at)} RESUME skipped ${String(event.skippedFinished)} finished issue(s), continuing with ${String(event.pending)} pending`
+        );
       } else if (event.kind === "issue.start") {
         lines.push(`${shortTime(event.at)} issue ${String(event.issueKey)} started (${String(event.rule)})`);
       } else if (event.kind === "scout.plan") {
@@ -60,7 +65,16 @@ function timelineLines(config: Config, date: string, limit = 14): string[] {
   return lines.slice(-limit);
 }
 
-export function renderReport(plan: NightPlan, results: IssueResult[], timeline: string[]): string {
+export interface ResumeInfo {
+  skippedFinished: number;
+}
+
+export function renderReport(
+  plan: NightPlan,
+  results: IssueResult[],
+  timeline: string[],
+  resume?: ResumeInfo
+): string {
   const fixed = results.filter((result) => result.outcome === "fixed");
   const needsAttention = results.filter((result) => result.outcome !== "fixed");
   const remaining = plan.issues.filter((issue) => issue.status !== "done" && issue.status !== "failed");
@@ -69,9 +83,15 @@ export function renderReport(plan: NightPlan, results: IssueResult[], timeline: 
   let out = "";
   out += `# Night Shift Morning Report — ${plan.date} (UTC)\n\n`;
   out += `Good morning. While you were asleep the Night Shift crew worked through **${results.length} SonarQube issue${results.length === 1 ? "" : "s"}** in \`${plan.baseBranch}\`.\n\n`;
+  if (resume && resume.skippedFinished > 0) {
+    out += `- Resumed from a previous run: ${resume.skippedFinished} finished issue(s) were skipped, so no work was repeated.\n\n`;
+  }
   out += `| Metric | Count |\n| --- | ---: |\n`;
   out += `| Issues scanned | ${plan.scanned} |\n`;
   out += `| Picked for tonight | ${plan.issues.length} |\n`;
+  if (resume && resume.skippedFinished > 0) {
+    out += `| Finished earlier, skipped this run | ${resume.skippedFinished} |\n`;
+  }
   out += `| Fixed with a PR ready | ${fixed.length} |\n`;
   out += `| Needs your attention | ${needsAttention.length} |\n`;
   if (remaining.length > 0) out += `| Still queued | ${remaining.length} |\n`;
@@ -138,10 +158,11 @@ export async function writeReport(
   config: Config,
   logger: RunLogger,
   plan: NightPlan,
-  results: IssueResult[]
+  results: IssueResult[],
+  resume?: ResumeInfo
 ): Promise<ReportOutcome> {
   const timeline = timelineLines(config, plan.date);
-  const text = renderReport(plan, results, timeline);
+  const text = renderReport(plan, results, timeline, resume);
   const path = reportPath(config);
   writeFileSync(path, text);
 
