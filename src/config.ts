@@ -1,5 +1,17 @@
 import { resolve } from "node:path";
 
+/** SonarQube Cloud region → web API host. The crew defaults to US (`SONAR_REGION=us`). */
+export const SONAR_HOSTS = {
+  eu: "https://sonarcloud.io",
+  us: "https://sonarqube.us",
+  au: "https://sonarqube.au"
+} as const;
+export type SonarRegion = keyof typeof SONAR_HOSTS;
+export const DEFAULT_SONAR_REGION: SonarRegion = "us";
+/** `pullRequest` reads the gate of the draft PR's analysis (works on the Free plan); `branch` reads a branch gate (needs paid/OSS plan). */
+export type GateMode = "pullRequest" | "branch";
+export const DEFAULT_GATE_MODE: GateMode = "pullRequest";
+
 export interface Config {
   repoRoot: string;
   runsDir: string;
@@ -12,7 +24,14 @@ export interface Config {
   tirionRetries: number;
   stepDelayMs: number;
   mock: boolean;
-  sonar: { hostUrl: string; token: string; projectKey: string; organization: string };
+  sonar: {
+    hostUrl: string;
+    region: string;
+    gateMode: GateMode;
+    token: string;
+    projectKey: string;
+    organization: string;
+  };
   github: { repo: string; defaultBranch: string };
   testCommand: string;
   coverageGuard: boolean;
@@ -64,6 +83,9 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
   const mock = overrides.mock ?? bool("NIGHTSHIFT_MOCK", false);
   const model = overrides.model ?? (mock ? DEFAULT_MODEL : env("OMEGA_MODEL", ""));
   const reviewerModel = overrides.reviewerModel ?? (mock ? DEFAULT_MODEL : env("NIGHTSHIFT_REVIEWER_MODEL", model));
+  const region = env("SONAR_REGION", DEFAULT_SONAR_REGION).toLowerCase();
+  const regionHost = SONAR_HOSTS[region as SonarRegion] ?? SONAR_HOSTS[DEFAULT_SONAR_REGION];
+  const gateMode: GateMode = env("NIGHTSHIFT_GATE_MODE", DEFAULT_GATE_MODE).toLowerCase() === "branch" ? "branch" : DEFAULT_GATE_MODE;
 
   const config: Config = {
     repoRoot,
@@ -77,7 +99,9 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     stepDelayMs: num("NIGHTSHIFT_STEP_DELAY_MS", 0),
     mock,
     sonar: {
-      hostUrl: env("SONAR_HOST_URL", "https://sonarcloud.io").replace(/\/+$/, ""),
+      hostUrl: env("SONAR_HOST_URL", regionHost).replace(/\/+$/, ""),
+      region,
+      gateMode,
       token: env("SONAR_TOKEN"),
       projectKey: env("SONAR_PROJECT_KEY"),
       organization: env("SONAR_ORGANIZATION")
@@ -115,6 +139,9 @@ export function validateLiveConfig(config: Config): string[] {
     problems.push(`OMEGA_MODEL must look like vendor:model (got '${config.model}').`);
   }
   if (!config.sonar.token) problems.push("SONAR_TOKEN is required for live runs.");
+  if (!(config.sonar.region in SONAR_HOSTS)) {
+    problems.push(`SONAR_REGION must be one of ${Object.keys(SONAR_HOSTS).join(", ")} (got '${config.sonar.region}'; the US host is used as fallback).`);
+  }
   if (!config.sonar.projectKey) problems.push("SONAR_PROJECT_KEY is required for live runs.");
   if (!config.github.repo) problems.push("GITHUB_REPO (owner/name) is required for live runs.");
   return problems;

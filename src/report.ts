@@ -138,7 +138,7 @@ export function renderReport(
 
   out += `## Honest notes\n\n`;
   out += `- SonarQube rule messages that mention secrets, credentials, injection or similar risky patterns are never handed to an autonomous fixer; they need a human.\n`;
-  out += `- The Reviewer agent must approve the diff before commit, and a pull request is opened only when tests pass and the SonarQube quality gate is green.\n`;
+  out += `- The Reviewer agent must approve the diff before commit. A pull request is marked ready (or opened in branch mode) only when tests pass, the SonarQube quality gate is green, and the fixed rule is no longer reported.\n`;
   if (needsAttention.length > 0) {
     out += `- ${needsAttention.length} issue(s) did not clear verification tonight. Their branches and logs are above — nothing was merged or hidden.\n`;
   } else {

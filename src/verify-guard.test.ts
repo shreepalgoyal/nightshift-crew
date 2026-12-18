@@ -1,6 +1,6 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "./config.js";
 import { createRunLogger, type RunLogger } from "./logger.js";
 import { git, initGitRepo, mockConfig, tempDir } from "./test-utils.js";
@@ -47,7 +47,7 @@ function liveConfig(work: string, overrides: Partial<Config> = {}): Config {
     testCommand: "true",
     coverageGuard: true,
     lcovPath: LCOV_PATH,
-    sonar: { hostUrl: "http://127.0.0.1:9", token: "test-token", projectKey: "test-project", organization: "" },
+    sonar: { hostUrl: "http://127.0.0.1:9", region: "us", gateMode: "branch", token: "test-token", projectKey: "test-project", organization: "" },
     github: { repo: "owner/repo", defaultBranch: "main" },
     gateTimeoutMs: 60,
     gateIntervalMs: 5,
@@ -147,5 +147,107 @@ describe("verify_issue coverage guard (live mode)", () => {
     expect(String(result.output)).not.toContain("coverage guard");
     expect(String(result.output)).toContain("tests passed; gate");
     expect(logEvents(logger).some((event) => event.kind === "verify.uncharacterized")).toBe(false);
+  });
+});
+
+describe("verify_issue in pullRequest gate mode (live mode)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  /** Fake gh that opens a draft PR (#77) and records every argv line. */
+  function fakeGh(root: string): { log: string } {
+    const binDir = join(root, "bin-pr");
+    mkdirSync(binDir, { recursive: true });
+    const log = join(root, "gh.log");
+    const gh = join(binDir, "gh");
+    writeFileSync(
+      gh,
+      [
+        "#!/bin/sh",
+        'echo "$@" >> "$FAKE_GH_LOG"',
+        'if [ "$1" = "pr" ] && [ "$2" = "list" ]; then exit 0; fi',
+        'if [ "$1" = "pr" ] && [ "$2" = "create" ]; then echo "https://github.com/owner/repo/pull/77"; exit 0; fi',
+        'if [ "$1" = "pr" ] && [ "$2" = "ready" ]; then exit 0; fi',
+        'if [ "$1" = "pr" ] && [ "$2" = "edit" ]; then exit 0; fi',
+        "exit 2"
+      ].join("\n")
+    );
+    chmodSync(gh, 0o755);
+    vi.stubEnv("PATH", `${binDir}:${process.env.PATH}`);
+    vi.stubEnv("FAKE_GH_LOG", log);
+    return { log };
+  }
+
+  function stubSonar(afterTotal: number) {
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/api/qualitygates/project_status") {
+        return { ok: true, json: async () => ({ projectStatus: { status: "OK", conditions: [] } }) };
+      }
+      if (url.pathname === "/api/issues/search") {
+        return { ok: true, json: async () => ({ total: afterTotal, issues: [] }) };
+      }
+      return { ok: false, status: 404, text: async () => `unexpected ${url.pathname}` };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  const prConfig = (work: string): Config =>
+    liveConfig(work, {
+      sonar: { hostUrl: "https://sonar.test", region: "us", gateMode: "pullRequest", token: "test-token", projectKey: "test-project", organization: "" }
+    });
+
+  it("opens a draft PR, waits for its gate, re-queries the rule and passes when clear", async () => {
+    const { root, work } = await setupRepo();
+    const branch = await commitFeatureBranch(work);
+    const absolute = join(work, PRODUCT_FILE);
+    writeLcov(work, [`SF:${absolute}`, "DA:1,1", "DA:2,3", "DA:3,1", "end_of_record", ""].join("\n"));
+    const { log } = fakeGh(root);
+    const fetchMock = stubSonar(0);
+    const { verify } = buildVerify(prConfig(work));
+
+    const result = await verify({ issueKey: "AY-PR1", branch, rule: "typescript:S1854", file: PRODUCT_FILE });
+
+    expect(result).toMatchObject({
+      passed: true,
+      testsOk: true,
+      gateStatus: "OK",
+      prNumber: 77,
+      sonarAfter: "clear"
+    });
+    expect(String(result.prUrl)).toBe("https://github.com/owner/repo/pull/77");
+    expect(String(result.output)).toContain("rule no longer reported");
+    const ghCalls = readFileSync(log, "utf8");
+    expect(ghCalls).toContain("pr create");
+    expect(ghCalls).toContain("--draft");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const gateUrl = new URL(String(fetchMock.mock.calls[0]![0]));
+    expect(gateUrl.pathname).toBe("/api/qualitygates/project_status");
+    expect(gateUrl.searchParams.get("pullRequest")).toBe("77");
+    expect(gateUrl.searchParams.has("branch")).toBe(false);
+    const afterUrl = new URL(String(fetchMock.mock.calls[1]![0]));
+    expect(afterUrl.pathname).toBe("/api/issues/search");
+    expect(afterUrl.searchParams.get("pullRequest")).toBe("77");
+    expect(afterUrl.searchParams.get("rules")).toBe("typescript:S1854");
+    expect(afterUrl.searchParams.get("componentKeys")).toBe(`test-project:${PRODUCT_FILE}`);
+  });
+
+  it("fails closed when the rule is still reported on the PR analysis", async () => {
+    const { root, work } = await setupRepo();
+    const branch = await commitFeatureBranch(work);
+    const absolute = join(work, PRODUCT_FILE);
+    writeLcov(work, [`SF:${absolute}`, "DA:1,1", "DA:2,3", "DA:3,1", "end_of_record", ""].join("\n"));
+    fakeGh(root);
+    stubSonar(1);
+    const { verify, logger } = buildVerify(prConfig(work));
+
+    const result = await verify({ issueKey: "AY-PR2", branch, rule: "typescript:S1854", file: PRODUCT_FILE });
+
+    expect(result).toMatchObject({ passed: false, testsOk: true, gateStatus: "OK", sonarAfter: "reported", prNumber: 77 });
+    expect(String(result.output)).toContain("still reported");
+    expect(logEvents(logger).some((event) => event.kind === "verify.sonar_after")).toBe(true);
   });
 });

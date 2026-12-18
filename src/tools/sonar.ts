@@ -119,7 +119,23 @@ export async function listIssues(config: Config, limit: number): Promise<SonarIs
   return body.issues ?? [];
 }
 
-export async function getGateStatus(config: Config, branch?: string): Promise<GateStatus> {
+/** Which analysis SonarQube should answer for: a branch gate or a pull request's analysis. */
+export interface GateTarget {
+  branch?: string;
+  pullRequest?: string | number;
+}
+
+function targetParams(target: GateTarget): URLSearchParams {
+  const params = new URLSearchParams();
+  if (target.pullRequest !== undefined && target.pullRequest !== null && String(target.pullRequest) !== "") {
+    params.set("pullRequest", String(target.pullRequest));
+  } else if (target.branch) {
+    params.set("branch", target.branch);
+  }
+  return params;
+}
+
+export async function getGateStatus(config: Config, target: GateTarget = {}): Promise<GateStatus> {
   if (config.mock) {
     return { status: "OK", conditions: [] };
   }
@@ -127,8 +143,9 @@ export async function getGateStatus(config: Config, branch?: string): Promise<Ga
     throw new Error("SONAR_TOKEN and SONAR_PROJECT_KEY are required to read the quality gate");
   }
   const params = new URLSearchParams({ projectKey: config.sonar.projectKey });
-  if (branch) params.set("branch", branch);
-  const response = await fetch(`${config.sonar.hostUrl}/api/quality-gates/project_status?${params}`, {
+  for (const [key, value] of targetParams(target)) params.set(key, value);
+  // Note: the endpoint is /api/qualitygates/project_status (no hyphen); the hyphenated path 404s.
+  const response = await fetch(`${config.sonar.hostUrl}/api/qualitygates/project_status?${params}`, {
     headers: authHeader(config)
   });
   if (!response.ok) {
@@ -144,19 +161,51 @@ export async function getGateStatus(config: Config, branch?: string): Promise<Ga
 }
 
 /**
- * Poll the branch's quality gate until it leaves NONE (analysis arrived) or the deadline passes.
- * SonarQube Cloud analyses the branch after the push through the repo's workflow.
+ * `sonar_after` re-query: count the fixed rule still reported for this component on the same
+ * analysis (the draft PR's ref or the branch). Zero means the rule is no longer reported.
+ */
+export async function countRuleIssues(
+  config: Config,
+  rule: string,
+  file: string,
+  target: GateTarget
+): Promise<number> {
+  if (config.mock) return 0;
+  if (!config.sonar.token || !config.sonar.projectKey) {
+    throw new Error("SONAR_TOKEN and SONAR_PROJECT_KEY are required to re-query the rule");
+  }
+  const params = new URLSearchParams({
+    componentKeys: `${config.sonar.projectKey}:${file}`,
+    rules: rule,
+    statuses: "OPEN,CONFIRMED",
+    ps: "1",
+    p: "1"
+  });
+  for (const [key, value] of targetParams(target)) params.set(key, value);
+  const response = await fetch(`${config.sonar.hostUrl}/api/issues/search?${params}`, {
+    headers: authHeader(config)
+  });
+  if (!response.ok) {
+    throw new Error(`SonarQube rule re-query failed: ${response.status} ${await response.text()}`);
+  }
+  const body = (await response.json()) as { total?: number };
+  return typeof body.total === "number" ? body.total : 0;
+}
+
+/**
+ * Poll the analysis's quality gate until it leaves NONE (analysis arrived) or the deadline passes.
+ * Pull-request mode reads the draft PR's analysis; branch mode reads the branch analysis.
  */
 export async function waitForGate(
   config: Config,
-  branch: string,
+  target: GateTarget,
   { timeoutMs = 8 * 60_000, intervalMs = 20_000 } = {}
 ): Promise<GateStatus> {
   const deadline = Date.now() + timeoutMs;
   let last: GateStatus = { status: "NONE", conditions: [] };
   for (;;) {
     try {
-      last = await getGateStatus(config, branch);
+      last = await getGateStatus(config, target);
       if (last.status !== "NONE") return last;
     } catch {
       // A transient API error is not a verdict: keep polling until the deadline.

@@ -66,6 +66,9 @@ function publishInput(overrides: Record<string, unknown> = {}) {
     testsOk: true,
     gateStatus: "OK",
     passed: true,
+    prNumber: 7,
+    prUrl: "https://github.com/owner/repo/pull/7",
+    sonarAfter: "clear",
     ...overrides
   };
 }
@@ -150,6 +153,49 @@ describe("per-issue workflow tools", () => {
       if (expected === "fixed") expect(result.prUrl).toContain("/pull/");
       else expect(result.prUrl).toBeNull();
     }
+  });
+
+  it("marks the draft PR ready after a green PR-mode analysis and records the rule re-check", async () => {
+    const root = tempDir();
+    const config = mockConfig(root);
+    const { tools } = buildIssueWorkflow({ config, logger: createRunLogger(config.runsDir), date: "2026-12-19" });
+    const publish = tools[5]!.execute as unknown as ToolExec;
+    const result = (await publish(publishInput({ issueKey: "pr-ready-1" }))) as unknown as IssueResult;
+    expect(result.outcome).toBe("fixed");
+    expect(result.prUrl).toBe("https://github.com/owner/repo/pull/7");
+    expect(result.note).toContain("Draft PR marked ready");
+  });
+
+  it("fails closed with a clear note when sonar_after still reports the rule", async () => {
+    const root = tempDir();
+    const config = mockConfig(root);
+    const { tools } = buildIssueWorkflow({ config, logger: createRunLogger(config.runsDir), date: "2026-12-19" });
+    const publish = tools[5]!.execute as unknown as ToolExec;
+    const result = (await publish(
+      publishInput({
+        issueKey: "after-reported-1",
+        passed: false,
+        gateStatus: "OK",
+        sonarAfter: "reported",
+        prUrl: "https://github.com/owner/repo/pull/8"
+      })
+    )) as unknown as IssueResult;
+    expect(result.outcome).toBe("gate-failed");
+    expect(result.prUrl).toBeNull();
+    expect(result.note).toContain("still reported");
+    expect(result.note).toContain("Draft pull request left open: https://github.com/owner/repo/pull/8");
+  });
+
+  it("opens a normal PR in branch gate mode", async () => {
+    const root = tempDir();
+    const base = mockConfig(root);
+    const config = { ...base, sonar: { ...base.sonar, gateMode: "branch" as const } };
+    const { tools } = buildIssueWorkflow({ config, logger: createRunLogger(config.runsDir), date: "2026-12-19" });
+    const publish = tools[5]!.execute as unknown as ToolExec;
+    const result = (await publish(publishInput({ issueKey: "branch-mode-1" }))) as unknown as IssueResult;
+    expect(result.outcome).toBe("fixed");
+    expect(result.note).toContain("Opened PR");
+    expect(result.prUrl).toContain("/pull/");
   });
 
   it("enforces the nightly PR cap", async () => {

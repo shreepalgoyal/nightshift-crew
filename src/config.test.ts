@@ -24,10 +24,12 @@ const ENV_KEYS = [
   "TIRION_BIN",
   "TIRION_TIMEOUT_MS",
   "TIRION_RETRIES",
+  "SONAR_REGION",
   "SONAR_HOST_URL",
   "SONAR_TOKEN",
   "SONAR_PROJECT_KEY",
   "SONAR_ORGANIZATION",
+  "NIGHTSHIFT_GATE_MODE",
   "GITHUB_REPO",
   "GITHUB_REPOSITORY",
   "GITHUB_DEFAULT_BRANCH",
@@ -61,10 +63,30 @@ describe("loadConfig", () => {
     expect(config.maxPrs).toBe(3);
     expect(config.issuesPerRun).toBe(0);
     expect(config.issueSpacingMs).toBe(0);
-    expect(config.sonar.hostUrl).toBe("https://sonarcloud.io");
+    expect(config.sonar.hostUrl).toBe("https://sonarqube.us");
+    expect(config.sonar.region).toBe("us");
+    expect(config.sonar.gateMode).toBe("pullRequest");
     expect(config.coverageGuard).toBe(true);
     expect(config.lcovPath).toBe("coverage/lcov.info");
     expect(config.testCommand).toBe("npm run test:coverage --silent");
+  });
+
+  it("maps SONAR_REGION to the regional host and lets SONAR_HOST_URL override it", () => {
+    vi.stubEnv("SONAR_REGION", "EU");
+    expect(loadConfig({ repoRoot: "/tmp/nightshift-config-test" }).sonar.hostUrl).toBe("https://sonarcloud.io");
+    vi.stubEnv("SONAR_REGION", "au");
+    expect(loadConfig({ repoRoot: "/tmp/nightshift-config-test" }).sonar.hostUrl).toBe("https://sonarqube.au");
+    vi.stubEnv("SONAR_HOST_URL", "https://sonar.internal.test/");
+    expect(loadConfig({ repoRoot: "/tmp/nightshift-config-test" }).sonar).toMatchObject({
+      hostUrl: "https://sonar.internal.test",
+      region: "au"
+    });
+  });
+
+  it("selects branch gate mode only when asked", () => {
+    expect(loadConfig({ repoRoot: "/tmp/nightshift-config-test" }).sonar.gateMode).toBe("pullRequest");
+    vi.stubEnv("NIGHTSHIFT_GATE_MODE", "branch");
+    expect(loadConfig({ repoRoot: "/tmp/nightshift-config-test" }).sonar.gateMode).toBe("branch");
   });
 
   it("reads coverage guard settings and test command from the environment", () => {
@@ -110,7 +132,9 @@ describe("loadConfig", () => {
     vi.stubEnv("NIGHTSHIFT_STEP_DELAY_MS", "50");
     vi.stubEnv("NIGHTSHIFT_LOCK_STALE_MS", "4000");
     vi.stubEnv("NIGHTSHIFT_TEST_COMMAND", "node --test");
+    vi.stubEnv("SONAR_REGION", "us");
     vi.stubEnv("SONAR_HOST_URL", "https://sonar.example.test///");
+    vi.stubEnv("NIGHTSHIFT_GATE_MODE", "branch");
     vi.stubEnv("SONAR_TOKEN", "tok");
     vi.stubEnv("SONAR_PROJECT_KEY", "proj");
     vi.stubEnv("SONAR_ORGANIZATION", "org");
@@ -142,6 +166,8 @@ describe("loadConfig", () => {
     expect(config.testCommand).toBe("node --test");
     expect(config.sonar).toEqual({
       hostUrl: "https://sonar.example.test",
+      region: "us",
+      gateMode: "branch",
       token: "tok",
       projectKey: "proj",
       organization: "org"
@@ -188,7 +214,7 @@ describe("validateLiveConfig", () => {
     loadConfig({
       repoRoot: "/tmp/nightshift-config-test",
       model: "openai:gpt-x",
-      sonar: { hostUrl: "https://sonarcloud.io", token: "t", projectKey: "p", organization: "" },
+      sonar: { hostUrl: "https://sonarqube.us", region: "us", gateMode: "pullRequest", token: "t", projectKey: "p", organization: "" },
       github: { repo: "owner/repo", defaultBranch: "main" },
       ...overrides
     });
@@ -212,5 +238,10 @@ describe("validateLiveConfig", () => {
   it("rejects an echo or malformed model in live mode", () => {
     expect(validateLiveConfig(live({ model: "echo" })).join("\n")).toMatch(/OMEGA_MODEL/);
     expect(validateLiveConfig(live({ model: "gpt-without-vendor" })).join("\n")).toMatch(/vendor:model/);
+  });
+
+  it("rejects an unknown SONAR_REGION instead of guessing a host", () => {
+    const problems = validateLiveConfig(live({ sonar: { hostUrl: "https://sonarqube.us", region: "mars", gateMode: "pullRequest", token: "t", projectKey: "p", organization: "" } }));
+    expect(problems.join("\n")).toMatch(/SONAR_REGION must be one of eu, us, au/);
   });
 });

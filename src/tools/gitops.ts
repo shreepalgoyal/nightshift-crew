@@ -187,7 +187,8 @@ export async function openPullRequest(
   config: Config,
   branch: string,
   title: string,
-  body: string
+  body: string,
+  options: { draft?: boolean } = {}
 ): Promise<PrResult> {
   if (config.mock) {
     const slug = branch.split("/").pop() ?? "mock";
@@ -222,7 +223,8 @@ export async function openPullRequest(
       "--title",
       title,
       "--body",
-      body
+      body,
+      ...(options.draft ? ["--draft"] : [])
     ],
     { cwd: config.repoRoot, timeoutMs: 90_000 }
   );
@@ -232,4 +234,38 @@ export async function openPullRequest(
   const url = (create.stdout.match(/https:\/\/\S+/) ?? [""])[0];
   const number = url ? Number(url.split("/").pop()) || null : null;
   return { opened: true, url, number, existing: false, output: create.stdout.trim() };
+}
+
+/** Mark an existing pull request as ready for review, optionally updating its body. */
+export async function markPullRequestReady(
+  config: Config,
+  number: number | null,
+  body?: string
+): Promise<{ ok: boolean; output: string }> {
+  if (config.mock) {
+    return { ok: true, output: "mock: pull request marked ready" };
+  }
+  if (number === null) {
+    return { ok: false, output: "no pull request number to mark ready" };
+  }
+
+  const ready = await runCommand("gh", ["pr", "ready", String(number)], {
+    cwd: config.repoRoot,
+    timeoutMs: 60_000
+  });
+  const readyOutput = `${ready.stdout}\n${ready.stderr}`.trim();
+  if (ready.code !== 0) {
+    return { ok: false, output: readyOutput };
+  }
+
+  if (typeof body === "string" && body.length > 0) {
+    const edit = await runCommand("gh", ["pr", "edit", String(number), "--body", body], {
+      cwd: config.repoRoot,
+      timeoutMs: 60_000
+    });
+    const editOutput = `${edit.stdout}\n${edit.stderr}`.trim();
+    return { ok: edit.code === 0, output: editOutput };
+  }
+
+  return { ok: true, output: readyOutput };
 }

@@ -6,6 +6,7 @@ import {
   branchForIssue,
   commitAndPush,
   FIX_PATHSPECS,
+  markPullRequestReady,
   openPullRequest,
   prepareBranch,
   returnToBase,
@@ -118,8 +119,7 @@ describe("live git operations against a temp repo", () => {
     expect(existsSync(join(work, "src-fix.ts"))).toBe(false);
   });
 
-  it("opens a PR once and reuses the existing one on retry", async () => {
-    const { config, root } = await setup();
+  function writeFakeGh(root: string): string {
     const binDir = join(root, "bin");
     mkdirSync(binDir, { recursive: true });
     const gh = join(binDir, "gh");
@@ -127,6 +127,7 @@ describe("live git operations against a temp repo", () => {
       gh,
       [
         "#!/bin/sh",
+        'if [ -n "$FAKE_GH_LOG" ]; then echo "$@" >> "$FAKE_GH_LOG"; fi',
         'if [ "$1" = "pr" ] && [ "$2" = "list" ]; then',
         '  if [ -f "$FAKE_GH_STATE" ]; then url=$(cat "$FAKE_GH_STATE"); printf \'{"url":"%s","number":42}\' "$url"; fi',
         "  exit 0",
@@ -137,14 +138,27 @@ describe("live git operations against a temp repo", () => {
         '  echo "https://github.com/owner/repo/pull/42"',
         "  exit 0",
         "fi",
+        'if [ "$1" = "pr" ] && [ "$2" = "ready" ]; then',
+        "  exit 0",
+        "fi",
+        'if [ "$1" = "pr" ] && [ "$2" = "edit" ]; then',
+        "  exit 0",
+        "fi",
         "exit 2"
       ].join("\n")
     );
     chmodSync(gh, 0o755);
+    return binDir;
+  }
+
+  it("opens a PR once and reuses the existing one on retry", async () => {
+    const { config, root } = await setup();
+    const binDir = writeFakeGh(root);
     vi.stubEnv("PATH", `${binDir}:${process.env.PATH}`);
     const state = join(root, "gh-state");
     vi.stubEnv("FAKE_GH_STATE", state);
     vi.stubEnv("FAKE_GH_FAIL", "0");
+    vi.stubEnv("FAKE_GH_LOG", join(root, "existing.log"));
 
     const created = await openPullRequest(config, "nightshift/ay-1", "fix(sonar): AY-1", "body");
     expect(created).toMatchObject({ opened: true, existing: false, url: "https://github.com/owner/repo/pull/42", number: 42 });
@@ -158,5 +172,83 @@ describe("live git operations against a temp repo", () => {
     const failed = await openPullRequest(config, "nightshift/ay-9", "fix(sonar): AY-9", "body");
     expect(failed).toMatchObject({ opened: false, existing: false, url: "" });
     expect(failed.output).toContain("create failed");
+  });
+
+  it("passes --draft to gh when opening a draft PR", async () => {
+    const { config, root } = await setup();
+    const binDir = writeFakeGh(root);
+    vi.stubEnv("PATH", `${binDir}:${process.env.PATH}`);
+    vi.stubEnv("FAKE_GH_STATE", join(root, "gh-draft-state"));
+    vi.stubEnv("FAKE_GH_FAIL", "0");
+    const log = join(root, "gh-draft.log");
+    vi.stubEnv("FAKE_GH_LOG", log);
+
+    const created = await openPullRequest(config, "nightshift/ay-2", "fix(sonar): AY-2", "body", { draft: true });
+    expect(created).toMatchObject({ opened: true, existing: false, url: "https://github.com/owner/repo/pull/42", number: 42 });
+    expect(readFileSync(log, "utf8")).toContain("--draft");
+    expect(readFileSync(log, "utf8")).toContain("pr create");
+  });
+
+  it("omits --draft from gh when the draft option is absent", async () => {
+    const { config, root } = await setup();
+    const binDir = writeFakeGh(root);
+    vi.stubEnv("PATH", `${binDir}:${process.env.PATH}`);
+    vi.stubEnv("FAKE_GH_STATE", join(root, "gh-nodraft-state"));
+    vi.stubEnv("FAKE_GH_FAIL", "0");
+    const log = join(root, "gh-nodraft.log");
+    vi.stubEnv("FAKE_GH_LOG", log);
+
+    const created = await openPullRequest(config, "nightshift/ay-3", "fix(sonar): AY-3", "body");
+    expect(created).toMatchObject({ opened: true, existing: false });
+    const recorded = readFileSync(log, "utf8");
+    expect(recorded).toContain("pr create");
+    expect(recorded).not.toContain("--draft");
+  });
+
+  it("marks a pull request ready and updates its body", async () => {
+    const { config, root } = await setup();
+    const binDir = writeFakeGh(root);
+    vi.stubEnv("PATH", `${binDir}:${process.env.PATH}`);
+    vi.stubEnv("FAKE_GH_STATE", join(root, "gh-ready-state"));
+    vi.stubEnv("FAKE_GH_FAIL", "0");
+    const log = join(root, "gh-ready.log");
+    vi.stubEnv("FAKE_GH_LOG", log);
+
+    const result = await markPullRequestReady(config, 42, "new body");
+    expect(result.ok).toBe(true);
+    const recorded = readFileSync(log, "utf8");
+    expect(recorded).toContain("pr ready 42");
+    expect(recorded).toContain("pr edit 42 --body new body");
+  });
+
+  it("marks a pull request ready without a body edit when no body is given", async () => {
+    const { config, root } = await setup();
+    const binDir = writeFakeGh(root);
+    vi.stubEnv("PATH", `${binDir}:${process.env.PATH}`);
+    vi.stubEnv("FAKE_GH_STATE", join(root, "gh-ready-no-body-state"));
+    vi.stubEnv("FAKE_GH_FAIL", "0");
+    const log = join(root, "gh-ready-no-body.log");
+    vi.stubEnv("FAKE_GH_LOG", log);
+
+    const result = await markPullRequestReady(config, 42);
+    expect(result.ok).toBe(true);
+    const recorded = readFileSync(log, "utf8");
+    expect(recorded).toContain("pr ready 42");
+    expect(recorded).not.toContain("pr edit");
+  });
+
+  it("fails to mark ready when there is no pull request number", async () => {
+    const { config } = await setup();
+    const result = await markPullRequestReady(config, null);
+    expect(result).toEqual({ ok: false, output: "no pull request number to mark ready" });
+  });
+});
+
+describe("markPullRequestReady mock mode", () => {
+  const config = mockConfig("/tmp/gitops-mock-ready");
+
+  it("returns a canned success without running gh", async () => {
+    const result = await markPullRequestReady(config, 42, "new body");
+    expect(result).toEqual({ ok: true, output: "mock: pull request marked ready" });
   });
 });

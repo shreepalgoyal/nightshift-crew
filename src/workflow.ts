@@ -33,17 +33,18 @@ import {
   type IssueOutcome,
   type IssueResult
 } from "./state.js";
-import type { NightIssue } from "./tools/sonar.js";
+import type { GateTarget, NightIssue } from "./tools/sonar.js";
 import { buildFixPrompt, runTirion } from "./tools/tirion.js";
 import {
   commitAndPush,
+  markPullRequestReady,
   openPullRequest,
   prepareBranch,
   returnToBase,
   runCommand,
   runTests
 } from "./tools/gitops.js";
-import { waitForGate } from "./tools/sonar.js";
+import { countRuleIssues, waitForGate } from "./tools/sonar.js";
 import { evaluateCoverageGuard } from "./tools/coverage.js";
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -276,18 +277,26 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
   const verifyTool = tool({
     name: "verify_issue",
     description:
-      "Run the project's test command on the branch, then wait for the SonarQube Cloud quality gate on that branch. " +
-      "Both must pass before a pull request is allowed.",
-    inputSchema: { issueKey: "string", branch: "string" },
-    execute: async ({ issueKey, branch }: { issueKey: string; branch: string }) => {
-      logger.event("verify.start", { issueKey, branch });
+      "Run the project's test command on the branch, then verify with SonarQube Cloud. In pullRequest gate mode " +
+      "it opens a draft pull request, waits for the quality gate of that PR's analysis and re-queries the fixed " +
+      "rule (sonar_after); in branch mode it waits for the branch gate. All must pass before the PR is marked ready.",
+    inputSchema: { issueKey: "string", branch: "string", rule: "string", file: "string" },
+    execute: async ({ issueKey, branch, rule, file }: { issueKey: string; branch: string; rule: string; file: string }) => {
+      logger.event("verify.start", { issueKey, branch, gateMode: config.sonar.gateMode });
       if (config.mock) {
         await delay(config.stepDelayMs);
         const failing = issueKey === "mock-issue-3" || !branch;
+        const draft =
+          !failing && config.sonar.gateMode === "pullRequest"
+            ? await openPullRequest(config, branch, `fix(sonar): ${issueKey}`, "mock draft PR", { draft: true })
+            : null;
         const result = {
           passed: !failing,
           testsOk: true,
           gateStatus: failing ? "ERROR" : "OK",
+          prNumber: draft?.number ?? null,
+          prUrl: draft?.url ?? "",
+          sonarAfter: failing ? "skipped" : "clear",
           output: failing ? "mock: quality gate failed on new cognitive complexity" : "mock: tests and quality gate passed"
         };
         logger.event("verify.done", { issueKey, ...result });
@@ -352,15 +361,84 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
             return result;
           }
         }
-        const gate = await waitForGate(config, branch, {
+        let prNumber: number | null = null;
+        let prUrl = "";
+        let target: GateTarget = { branch };
+        if (config.sonar.gateMode === "pullRequest") {
+          const draft = await openPullRequest(
+            config,
+            branch,
+            `fix(sonar): ${issueKey}`,
+            [
+              `Draft for the Night Shift fix of \`${issueKey}\` (${rule}).`,
+              "",
+              "Opened so SonarQube Cloud analyses the change. Marked ready only when tests and the quality gate pass."
+            ].join("\n"),
+            { draft: true }
+          );
+          if (!draft.opened && !draft.existing) {
+            const result = {
+              passed: false,
+              testsOk: true,
+              gateStatus: "NOT_RUN",
+              prNumber: null,
+              prUrl: "",
+              sonarAfter: "skipped",
+              output: `could not open a draft pull request: ${draft.output.slice(-300)}`
+            };
+            logger.event("verify.done", { issueKey, ...result });
+            return result;
+          }
+          prNumber = draft.number;
+          prUrl = draft.url;
+          logger.event("pr.draft", { issueKey, branch, prUrl, number: prNumber, existing: draft.existing });
+          if (prNumber === null) {
+            const result = {
+              passed: false,
+              testsOk: true,
+              gateStatus: "NOT_RUN",
+              prNumber,
+              prUrl,
+              sonarAfter: "skipped",
+              output: `opened a draft pull request but could not read its number: ${draft.output.slice(-300)}`
+            };
+            logger.event("verify.done", { issueKey, ...result });
+            return result;
+          }
+          target = { pullRequest: prNumber };
+        }
+        const gate = await waitForGate(config, target, {
           timeoutMs: config.gateTimeoutMs,
           intervalMs: config.gateIntervalMs
         });
+        let passed = gate.status === "OK";
+        let sonarAfter: "skipped" | "clear" | "reported" | "unavailable" = "skipped";
+        let output = `tests passed; gate ${gate.status}`;
+        if (gate.status === "OK") {
+          try {
+            const stillReported = await countRuleIssues(config, rule, file, target);
+            sonarAfter = stillReported === 0 ? "clear" : "reported";
+            if (stillReported > 0) {
+              passed = false;
+              output = `tests passed; gate OK but ${rule} is still reported for ${file} on this analysis`;
+            } else {
+              output = "tests passed; gate OK; rule no longer reported";
+            }
+          } catch (error) {
+            sonarAfter = "unavailable";
+            passed = false;
+            output = `tests passed; gate OK but the sonar_after rule re-query failed: ${String(error)}`;
+          }
+          logger.event("verify.sonar_after", { issueKey, rule, file, sonarAfter, passed });
+        }
         const result = {
-          passed: gate.status === "OK",
+          passed,
           testsOk: true,
           gateStatus: gate.status,
-          output: `tests passed; gate ${gate.status}`
+          prNumber,
+          prUrl,
+          sonarAfter,
+          output
         };
         logger.event("verify.done", { issueKey, ...result, conditions: gate.conditions as unknown as JsonValue });
         return result;
@@ -399,7 +477,10 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
       changedFiles: ["string"],
       testsOk: "boolean",
       gateStatus: "string",
-      passed: "boolean"
+      passed: "boolean",
+      prNumber: "number",
+      prUrl: "string",
+      sonarAfter: "string"
     },
     execute: async (input: {
       issueKey: string;
@@ -419,6 +500,9 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
       testsOk: boolean;
       gateStatus: string;
       passed: boolean;
+      prNumber: number | null;
+      prUrl: string;
+      sonarAfter: string;
     }): Promise<JsonValue> => {
       const rawReview = String(input.review ?? "").trim();
       // Fail closed: only an explicit APPROVE from the Reviewer allows commit/PR.
@@ -452,11 +536,19 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           note = `Tests passed but the changed code is not exercised by tests on ${input.branch}.`;
         } else {
           outcome = "gate-failed";
-          note = `Tests passed but the SonarQube quality gate is ${input.gateStatus}.`;
+          if (input.sonarAfter === "reported") {
+            note = `Quality gate is ${input.gateStatus} and ${input.rule} is still reported for ${input.file} after the fix.`;
+          } else if (input.sonarAfter === "unavailable") {
+            note = `Quality gate is ${input.gateStatus}, but the sonar_after rule re-query failed; failing closed.`;
+          } else {
+            note = `Tests passed but the SonarQube quality gate is ${input.gateStatus}.`;
+          }
+          if (input.prUrl) note += ` Draft pull request left open: ${input.prUrl}`;
         }
       } else if (alreadyFixed >= config.maxPrs) {
         outcome = "pr-cap-reached";
         note = `Nightly PR cap (${config.maxPrs}) reached; branch ${input.branch} left ready for a human.`;
+        if (input.prUrl) note += ` Draft pull request left open: ${input.prUrl}`;
       } else {
         const body = [
           `## Night Shift fix for \`${input.issueKey}\``,
@@ -469,17 +561,31 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           "### Verification",
           `- Tests: passed`,
           `- SonarQube quality gate: ${input.gateStatus}`,
+          `- Rule re-check after the fix (sonar_after): ${input.sonarAfter}`,
           "",
           "_Opened automatically by the Night Shift crew. Nothing merges until the gate is green._"
         ].join("\n");
-        const pr = await openPullRequest(config, input.branch, `fix(sonar): ${input.issueKey}`, body);
-        if (pr.opened || pr.existing) {
-          outcome = "fixed";
-          prUrl = pr.url;
-          note = pr.existing ? `Reused existing PR ${pr.url}` : `Opened PR ${pr.url}`;
+        if (config.sonar.gateMode === "pullRequest") {
+          // The draft PR's analysis already passed; mark it ready and replace the draft body.
+          const ready = await markPullRequestReady(config, input.prNumber, body);
+          if (ready.ok) {
+            outcome = "fixed";
+            prUrl = input.prUrl || null;
+            note = `Draft PR marked ready: ${prUrl}`;
+          } else {
+            outcome = "error";
+            note = `Quality gate passed but the draft PR could not be marked ready: ${ready.output.slice(-300)}`;
+          }
         } else {
-          outcome = "error";
-          note = `Could not open a PR: ${pr.output.slice(-300)}`;
+          const pr = await openPullRequest(config, input.branch, `fix(sonar): ${input.issueKey}`, body);
+          if (pr.opened || pr.existing) {
+            outcome = "fixed";
+            prUrl = pr.url;
+            note = pr.existing ? `Reused existing PR ${pr.url}` : `Opened PR ${pr.url}`;
+          } else {
+            outcome = "error";
+            note = `Could not open a PR: ${pr.output.slice(-300)}`;
+          }
         }
       }
 
@@ -562,7 +668,12 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
         failOnError: false
       }),
       toolStep("verify", verifyTool, {
-        arguments: { issueKey: "{{input.key}}", branch: "{{nodes.branch.content.branch}}" },
+        arguments: {
+          issueKey: "{{input.key}}",
+          branch: "{{nodes.branch.content.branch}}",
+          rule: "{{input.rule}}",
+          file: "{{input.file}}"
+        },
         failOnError: false
       }),
       toolStep("publish", publishTool, {
@@ -583,7 +694,10 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           changedFiles: "{{nodes.commit.content.changedFiles}}",
           testsOk: "{{nodes.verify.content.testsOk}}",
           gateStatus: "{{nodes.verify.content.gateStatus}}",
-          passed: "{{nodes.verify.content.passed}}"
+          passed: "{{nodes.verify.content.passed}}",
+          prNumber: "{{nodes.verify.content.prNumber}}",
+          prUrl: "{{nodes.verify.content.prUrl}}",
+          sonarAfter: "{{nodes.verify.content.sonarAfter}}"
         },
         failOnError: false
       }),
