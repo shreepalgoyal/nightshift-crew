@@ -38,3 +38,7 @@ One entry per attempt: what we tried, what broke, what worked, what it cost. No 
 - **Worked:** Tirion had already completed the guard + test edits; the env leak fix was one config block. 113 tests pass.
 - **Cost:** ≈ $0.004 for the incomplete run.
 - **Decision / next step:** developer `.env` values must never affect the suite again; verify locally with the live `.env` in place before every push.
+
+### 2026-12-19 03:45 — Pacing leaked into the demo
+- **Broke:** After setting 6-hour pacing in `.env`, `npm run demo` silently processed only 1 of 3 mock issues (and a second run on the same `.demo/` correctly showed the new resume row: 3 finished issues skipped). Same class of bug as the earlier mock-mode leak: live `.env` values reaching a mode that should be self-contained.
+- **Worked:** Tirion pinned `issuesPerRun: 0` / `issueSpacingMs: 0` in `cmdDemo` and added a regression test; fresh demo shows 3 picked, 2 PRs, 1 needs attention.

@@ -124,7 +124,7 @@ The second run logs `issue.resume` with the superstep and `next: ["verify"]`, fi
 npm install
 cp .env.example .env      # fill in for live runs; the demo needs nothing
 npm run demo              # offline mock night → ./.demo (no model, git, GitHub or SonarQube calls)
-npm test                  # 112 unit/integration tests, includes the real kill-and-resume test
+npm test                  # 114 unit/integration tests, includes the real kill-and-resume test
 npm run test:coverage     # also writes coverage/lcov.info for SonarQube
 ```
 
@@ -250,7 +250,7 @@ The `--mock` flag forces the offline mode (echo model, no git/network calls) reg
 
 ```bash
 npm run typecheck        # strict TypeScript, no errors
-npm run test:coverage    # 112 tests across 15 files; ~93% statements, ~94% lines
+npm run test:coverage    # 114 tests across 15 files; ~93% statements, ~94% lines
 ```
 
 The suite covers config validation, the issue safety filter, SonarQube API parsing and gate polling, Tirion process handling (parsing, timeout, retries, secret filtering), git operations against a real temporary repository with a bare remote (pathspec exclusions, idempotent commits and pushes, PR reuse via a fake `gh`), the nightly pacing and resume ledger, the live coverage guard (missing report, unreadable diff, uncovered changed lines, and the disabled path), schedule/tick/shift durability, report rendering and notifications, CLI commands, and the end-to-end **SIGKILL → restart → resume** scenario.
