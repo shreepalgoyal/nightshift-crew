@@ -18,12 +18,12 @@ The user is a maintainer of a small public repository who has a SonarQube backlo
 
 | Evidence | What it shows |
 |---|---|
-| [Azure/azure-sdk-for-java #31340](https://github.com/Azure/azure-sdk-for-java/issues/31340) — open since Oct 2022 | "Now there are 331 code smells"; the reporter estimates ~7 developer-days, and later a contributor fixes 10 by hand in a day. |
-| [scottschreckengaust/e2e-ministack #170](https://github.com/scottschreckengaust/e2e-ministack/issues/170) | A tracked backlog of 24 SonarQube findings that has to be cleared before the project can turn its report-only scan into an enforcing gate. |
+| [Azure/azure-sdk-for-java #31340](https://github.com/Azure/azure-sdk-for-java/issues/31340) — opened Oct 2022, closed as not planned in Oct 2024 after two years inactive | "Now there are 331 code smells"; the reporter estimates 7 man-days; a contributor later fixes 10 by hand in one day (PR #35069). |
+| [scottschreckengaust/e2e-ministack #170](https://github.com/scottschreckengaust/e2e-ministack/issues/170) — opened and resolved in Jul 2026 | A tracked backlog of 24 SonarQube findings that had to be cleared before the project could flip its report-only scan to an enforcing gate. |
 | [visions-of-shuyi ADR-0071](https://github.com/ibasho-corp/visions-of-shuyi/blob/main/docs/adr/0071-sonar-backlog-becomes-batched-github-issues.md) | "Its quality gate grades new code only, so what is already on `main` is never looked at" — 51 open findings, all code smells, turned into batched issues. |
-| [Sonar: how we cleared our backlog](https://www.sonarsource.com/blog/how-we-cleared-our-backlog-with-sonarqube-remediation-agent) | Sonar's own team: "the backlog grows"; the hard part is not writing a fix, it is **proving** the fix is right. 2,447 issues needed per-fix verification. |
+| [Sonar: how we cleared our backlog](https://www.sonarsource.com/blog/how-we-cleared-our-backlog-with-sonarqube-remediation-agent) | Sonar's own team: "Every engineering team has a backlog of known issues, and most have carried it for years"; 2,447 issues fixed across three core repositories, each verified with SonarQube analysis before the PR. "The hard part is proving the fix is right." |
 
-That last point is the design thesis here: a fix is only worth a maintainer's morning if it arrives with proof. Every Night Shift PR carries a characterization test, a passing test run, and a re-queried SonarQube gate — see [`docs/PROOF_CARRYING_FIXES.md`](./docs/PROOF_CARRYING_FIXES.md).
+That last point is the design thesis here: a fix is only worth a maintainer's morning if it arrives with proof. Today a PR opens only after the Reviewer approves the diff, tests pass, the coverage guard confirms the tests exercise the changed lines, and the SonarQube branch gate is green. The fuller two-commit flow — a characterization test committed before the fix, then the fix, with `sonar_after` re-queried — is specified in [`docs/PROOF_CARRYING_FIXES.md`](./docs/PROOF_CARRYING_FIXES.md) and not built yet.
 
 ---
 
@@ -155,16 +155,18 @@ npm run tick                 # durable: runs a night if due, otherwise heartbeat
 npm run shift -- --hours 6   # stay on shift for 6 hours, ticking every 20 min, logging heartbeats
 ```
 
-A 6-hour shift should contain six hours of *work and heartbeats*, not five hours of "nothing to do". Three settings spread the queue across the window instead of burning it in ten minutes:
+A 6-hour shift should contain six hours of *work and heartbeats*, not five hours of "nothing to do". Set the pacing **after the first SonarQube scan**, from the real number of safe findings (N):
 
 ```bash
-NIGHTSHIFT_ISSUES_PER_RUN=1     # one issue per tick; the rest stay queued
-NIGHTSHIFT_INTERVAL_MS=1200000  # a tick every 20 minutes
-NIGHTSHIFT_MAX_ISSUES=14        # enough findings to fill the night
-NIGHTSHIFT_ISSUE_SPACING_MS=15000
+# aim for a 6.5-hour window (390 min) so a timestamp rounding never lands under 6h
+# interval_ms = floor(390 / N) minutes * 60,000
+NIGHTSHIFT_ISSUES_PER_RUN=1      # one issue per tick; the rest stay queued
+NIGHTSHIFT_MAX_ISSUES=<N>        # equal to the real safe findings, not a guess
+NIGHTSHIFT_INTERVAL_MS=<spread>  # e.g. N=8 -> 48 min; N=5 -> 78 min; cap at 390 min for N=1
+NIGHTSHIFT_ISSUE_SPACING_MS=5000
 ```
 
-With those, a night of 14 findings produces a tick, an issue and a checkpoint roughly every 20 minutes for the whole shift, and each tick's `tick.idle` / `night.resume` line proves the crew woke up and knew exactly what was already finished.
+With that, each tick either does one issue or writes a `tick.idle` heartbeat, and `night.resume` on every tick after the first shows exactly how many finished issues were skipped.
 
 For an unattended run on a laptop, run the shift from a **separate clone** so your working copy stays free for docs and demos, and keep the machine awake:
 
