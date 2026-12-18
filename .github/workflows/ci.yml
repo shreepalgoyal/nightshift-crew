@@ -48,6 +48,9 @@ jobs:
         uses: SonarSource/sonarqube-scan-action@v9.0.0
         env:
           SONAR_TOKEN: ${{ env.SONAR_TOKEN }}
+          # US region host. Region env support landed in the scan action v5.1.0; v9.x reads it.
+          # Only SONAR_REGION is set here: the scanner derives https://sonarqube.us from it.
+          SONAR_REGION: us
 
       - name: SonarQube quality gate (Sonar way)
         if: ${{ env.SONAR_TOKEN != '' }}
@@ -55,3 +58,5 @@ jobs:
         timeout-minutes: 10
         env:
           SONAR_TOKEN: ${{ env.SONAR_TOKEN }}
+          # The gate action does not read SONAR_REGION; it uses SONAR_HOST_URL when set.
+          SONAR_HOST_URL: https://sonarqube.us
