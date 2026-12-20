@@ -57,6 +57,18 @@ export const FIX_PATHSPECS = [
   ":!node_modules"
 ];
 
+/** Crew artifacts and generated directories that are never part of a fix commit. */
+const EXCLUDED_FIX_ROOTS = new Set(["runs", ".omega", ".demo", "dist", "coverage", "node_modules"]);
+const EXCLUDED_FIX_FILES = new Set(["MORNING_REPORT.md", "nightly.schedule.json"]);
+
+export function isExcludedFixPath(filePath: string): boolean {
+  const normalized = filePath.replace(/\\/g, "/").replace(/^\.\//, "").trim();
+  if (!normalized) return true;
+  const parts = normalized.split("/");
+  if (EXCLUDED_FIX_ROOTS.has(parts[0]!)) return true;
+  return EXCLUDED_FIX_FILES.has(normalized);
+}
+
 /**
  * Paths an autonomous fix may never touch. Workflow files in a same-repo PR branch run with the
  * repository's Actions secrets, and install scripts or lockfiles execute during verification, so
@@ -204,14 +216,13 @@ export async function commitAndPush(
   const pathGuard = await guardFixPaths(config);
   if (!pathGuard.ok) throw new DeniedFixPathError(pathGuard.denied);
 
-  const status = await git(config, ["status", "--porcelain", "--", ...FIX_PATHSPECS]);
-  const pending = status.stdout
-    .split("\n")
-    .map((line) => line.slice(3).trim())
-    .filter(Boolean);
+  // Stage only the files that belong to a fix. Passing git the exclusion pathspecs directly
+  // makes it complain about gitignored directories such as coverage/ and node_modules/, so the
+  // filter lives here and git receives plain file paths.
+  const pending = (await pendingPaths(config)).filter((path) => !isExcludedFixPath(path));
 
   if (pending.length > 0) {
-    const add = await git(config, ["add", "-A", "--", ...FIX_PATHSPECS]);
+    const add = await git(config, ["add", "-A", "--", ...pending]);
     if (add.code !== 0) throw new Error(`git add failed: ${add.stderr}`);
     const commit = await git(config, [
       "commit",

@@ -9,6 +9,7 @@ import {
   FIX_PATHSPECS,
   guardFixPaths,
   isDeniedFixPath,
+  isExcludedFixPath,
   markPullRequestReady,
   openPullRequest,
   prepareBranch,
@@ -91,6 +92,44 @@ describe("protected path guard", () => {
     writeFileSync(join(work, "src-fix.ts"), "export const fixed = true;\n");
     expect(await guardFixPaths(config)).toEqual({ ok: true, denied: [] });
     expect(await commitAndPush(config, clean, "AY:clean")).toMatchObject({ committed: true, pushed: true, changedFiles: ["src-fix.ts"] });
+  });
+});
+
+describe("commitAndPush staging", () => {
+  it("ignores generated coverage/node_modules and crew artifacts while committing the fix", async () => {
+    const root = tempDir("nightshift-stage-");
+    await initGitRepo(root);
+    const work = join(root, "work");
+    writeFileSync(join(work, ".gitignore"), "coverage/\nnode_modules/\n");
+    await git(work, ["add", ".gitignore"]);
+    await git(work, ["commit", "-q", "-m", "ignore generated dirs"]);
+    const config = mockConfig(work, {
+      mock: false,
+      github: { repo: "owner/repo", defaultBranch: "main" },
+      testCommand: "true"
+    });
+    const branch = (await prepareBranch(config, "AY:stage")).branch;
+
+    mkdirSync(join(work, "coverage"), { recursive: true });
+    mkdirSync(join(work, "node_modules", "pkg"), { recursive: true });
+    mkdirSync(join(work, "runs"), { recursive: true });
+    writeFileSync(join(work, "coverage", "lcov.info"), "SF:src/a.ts\n");
+    writeFileSync(join(work, "node_modules", "pkg", "index.js"), "module.exports = 1;\n");
+    writeFileSync(join(work, "runs", "2026-12-20.jsonl"), "{}\n");
+    writeFileSync(join(work, "MORNING_REPORT.md"), "# report\n");
+    writeFileSync(join(work, "src-fix.ts"), "export const fixed = true;\n");
+
+    expect(isExcludedFixPath("coverage/lcov.info")).toBe(true);
+    expect(isExcludedFixPath("node_modules/pkg/index.js")).toBe(true);
+    expect(isExcludedFixPath("runs/2026-12-20.jsonl")).toBe(true);
+    expect(isExcludedFixPath("MORNING_REPORT.md")).toBe(true);
+    expect(isExcludedFixPath("src/tools/gitops.ts")).toBe(false);
+
+    const state = await commitAndPush(config, branch, "AY:stage");
+    expect(state).toMatchObject({ committed: true, pushed: true, changedFiles: ["src-fix.ts"] });
+    const files = await git(work, ["show", "--pretty=format:", "--name-only", "HEAD"]);
+    expect(files.split("\n").filter(Boolean)).toEqual(["src-fix.ts"]);
+    expect(await git(work, ["status", "--porcelain"])).toContain("MORNING_REPORT.md");
   });
 });
 
