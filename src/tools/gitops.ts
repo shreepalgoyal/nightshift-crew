@@ -59,13 +59,20 @@ export const FIX_PATHSPECS = [
 
 /** Branch name for one SonarQube issue. Deterministic so a re-run reuses the same branch. */
 export function branchForIssue(issueKey: string): string {
-  const slug = issueKey
-    .replace(/[^a-zA-Z0-9]+/g, "-")
-    .replace(/^-+/, "")
-    .replace(/-+$/, "")
-    .slice(-60)
-    .toLowerCase();
-  return `nightshift/${slug || "issue"}`;
+  let slug = "";
+  let pendingDash = false;
+  for (const ch of issueKey) {
+    const isAsciiAlnum =
+      (ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || (ch >= "0" && ch <= "9");
+    if (isAsciiAlnum) {
+      if (pendingDash && slug.length > 0) slug += "-";
+      pendingDash = false;
+      slug += ch;
+    } else {
+      pendingDash = true;
+    }
+  }
+  return `nightshift/${slug.slice(-60).toLowerCase() || "issue"}`;
 }
 
 function git(config: Config, args: string[]): Promise<CommandResult> {
