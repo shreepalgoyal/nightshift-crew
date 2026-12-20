@@ -104,7 +104,7 @@ export async function listIssues(config: Config, limit: number): Promise<SonarIs
     types: "BUG,CODE_SMELL",
     ps: String(Math.min(Math.max(limit * 4, 20), 100)),
     p: "1",
-    s: "severity",
+    s: "SEVERITY",
     asc: "false"
   });
   if (config.sonar.organization) params.set("organization", config.sonar.organization);

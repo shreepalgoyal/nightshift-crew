@@ -96,6 +96,7 @@ describe("listIssues", () => {
     expect(url.searchParams.get("statuses")).toBe("OPEN,CONFIRMED");
     expect(url.searchParams.get("types")).toBe("BUG,CODE_SMELL");
     expect(url.searchParams.get("ps")).toBe("20");
+    expect(url.searchParams.get("s")).toBe("SEVERITY");
     const headers = (fetchMock.mock.calls[0]![1] as RequestInit).headers as Record<string, string>;
     expect(headers.Authorization).toBe(`Basic ${Buffer.from("secret-token:").toString("base64")}`);
   });
