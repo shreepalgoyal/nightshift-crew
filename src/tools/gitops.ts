@@ -57,6 +57,75 @@ export const FIX_PATHSPECS = [
   ":!node_modules"
 ];
 
+/**
+ * Paths an autonomous fix may never touch. Workflow files in a same-repo PR branch run with the
+ * repository's Actions secrets, and install scripts or lockfiles execute during verification, so
+ * any diff touching one of these refuses the whole fix before tests run or anything is committed.
+ */
+const DENIED_BASENAMES = new Set([
+  "package.json",
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "yarn.lock",
+  "pnpm-lock.yaml",
+  "bun.lock",
+  "bun.lockb",
+  "sonar-project.properties"
+]);
+
+export function isDeniedFixPath(filePath: string): boolean {
+  const normalized = filePath.replace(/\\/g, "/").replace(/^\.\//, "").trim().toLowerCase();
+  if (!normalized) return false;
+  if (normalized === ".github" || normalized.startsWith(".github/") || normalized.includes("/.github/")) return true;
+  return DENIED_BASENAMES.has(normalized.split("/").pop() ?? "");
+}
+
+export class DeniedFixPathError extends Error {
+  readonly denied: string[];
+  constructor(denied: string[]) {
+    super(`protected path(s) touched: ${denied.join(", ")}`);
+    this.name = "DeniedFixPathError";
+    this.denied = denied;
+  }
+}
+
+export interface FixPathGuard {
+  ok: boolean;
+  denied: string[];
+}
+
+async function pendingPaths(config: Config): Promise<string[]> {
+  const status = await git(config, ["status", "--porcelain", "-z", "--untracked-files=all"]);
+  if (status.code !== 0) throw new Error(`git status failed: ${status.stderr}`);
+  const entries = status.stdout.split("\0");
+  const paths: string[] = [];
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i]!;
+    if (!entry) continue;
+    const code = entry.slice(0, 2);
+    const path = entry.slice(3);
+    if (path) paths.push(path);
+    if ((code.startsWith("R") || code.startsWith("C")) && entries[i + 1]) {
+      paths.push(entries[i + 1]!);
+      i += 1;
+    }
+  }
+  return paths;
+}
+
+/**
+ * Refuse a fix when pending or committed changes touch any protected path. Checks both the working
+ * tree (before tests run) and the branch's commits (on resume) so a guarded path cannot slip in.
+ */
+export async function guardFixPaths(config: Config): Promise<FixPathGuard> {
+  if (config.mock) return { ok: true, denied: [] };
+  const pending = await pendingPaths(config);
+  const diff = await git(config, ["diff", "--name-only", "-z", `${config.github.defaultBranch}...HEAD`]);
+  const committed = diff.code === 0 ? diff.stdout.split("\0").filter(Boolean) : [];
+  const denied = [...new Set([...pending, ...committed].map((path) => path.trim()).filter(Boolean))].filter(isDeniedFixPath);
+  return { ok: denied.length === 0, denied };
+}
+
 /** Branch name for one SonarQube issue. Deterministic so a re-run reuses the same branch. */
 export function branchForIssue(issueKey: string): string {
   let slug = "";
@@ -131,6 +200,9 @@ export async function commitAndPush(
   issueKey: string
 ): Promise<CommitState> {
   if (config.mock) return { committed: true, pushed: true, changedFiles: ["mock/file.ts"] };
+
+  const pathGuard = await guardFixPaths(config);
+  if (!pathGuard.ok) throw new DeniedFixPathError(pathGuard.denied);
 
   const status = await git(config, ["status", "--porcelain", "--", ...FIX_PATHSPECS]);
   const pending = status.stdout

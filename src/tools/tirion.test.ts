@@ -56,6 +56,7 @@ describe("buildFixPrompt", () => {
     expect(prompt).toContain("Location: src/a.ts:12");
     expect(prompt).toContain("Problem: unused");
     expect(prompt).toContain("Do not commit, push, or open a pull request");
+    expect(prompt).toContain("Never modify .github/**, lockfiles, package.json, or sonar-project.properties");
   });
 
   it("omits the line number when SonarQube reports none", () => {

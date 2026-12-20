@@ -5,7 +5,10 @@ import { git, initGitRepo, mockConfig, tempDir } from "../test-utils.js";
 import {
   branchForIssue,
   commitAndPush,
+  DeniedFixPathError,
   FIX_PATHSPECS,
+  guardFixPaths,
+  isDeniedFixPath,
   markPullRequestReady,
   openPullRequest,
   prepareBranch,
@@ -16,6 +19,79 @@ import {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+});
+
+describe("protected path guard", () => {
+  it("classifies workflows, lockfiles, package.json and Sonar config as denied", () => {
+    for (const path of [
+      ".github/workflows/ci.yml",
+      ".github/actions/x/action.yml",
+      "package.json",
+      "packages/sub/package.json",
+      "package-lock.json",
+      "npm-shrinkwrap.json",
+      "yarn.lock",
+      "pnpm-lock.yaml",
+      "bun.lockb",
+      "sonar-project.properties"
+    ]) {
+      expect(isDeniedFixPath(path), path).toBe(true);
+    }
+    for (const path of ["src/tgen-generator.js", "test/unit.js", "README.md", ".gitignore", "src/github.ts"]) {
+      expect(isDeniedFixPath(path), path).toBe(false);
+    }
+  });
+
+  it("refuses to commit or push a fix touching a protected path", async () => {
+    const root = tempDir("nightshift-deny-");
+    const { origin } = await initGitRepo(root);
+    const work = join(root, "work");
+    const config = mockConfig(work, {
+      mock: false,
+      github: { repo: "owner/repo", defaultBranch: "main" },
+      testCommand: "true"
+    });
+    const branch = (await prepareBranch(config, "AY:deny")).branch;
+
+    mkdirSync(join(work, ".github", "workflows"), { recursive: true });
+    writeFileSync(join(work, ".github", "workflows", "ci.yml"), "name: injected\n");
+    writeFileSync(join(work, "src-fix.ts"), "export const fixed = true;\n");
+
+    const guard = await guardFixPaths(config);
+    expect(guard).toEqual({ ok: false, denied: [".github/workflows/ci.yml"] });
+
+    await expect(commitAndPush(config, branch, "AY:deny")).rejects.toMatchObject({
+      name: "DeniedFixPathError",
+      denied: [".github/workflows/ci.yml"]
+    } satisfies Partial<DeniedFixPathError>);
+
+    const commits = await git(work, ["rev-list", "--count", `main..${branch}`]);
+    expect(commits).toBe("0");
+    const remoteHeads = await runCommand("git", ["ls-remote", "--heads", origin, branch], { cwd: work });
+    expect(remoteHeads.stdout.trim()).toBe("");
+    expect(await git(work, ["status", "--porcelain"])).toContain("src-fix.ts");
+  });
+
+  it("also refuses already committed protected changes and allows ordinary fixes", async () => {
+    const root = tempDir("nightshift-deny-commit-");
+    await initGitRepo(root);
+    const work = join(root, "work");
+    const config = mockConfig(work, {
+      mock: false,
+      github: { repo: "owner/repo", defaultBranch: "main" },
+      testCommand: "true"
+    });
+    const branch = (await prepareBranch(config, "AY:lock")).branch;
+    writeFileSync(join(work, "package-lock.json"), "{}\n");
+    await git(work, ["add", "package-lock.json"]);
+    await git(work, ["commit", "-m", "sneak in a lockfile"]);
+    await expect(guardFixPaths(config)).resolves.toEqual({ ok: false, denied: ["package-lock.json"] });
+
+    const clean = (await prepareBranch(config, "AY:clean")).branch;
+    writeFileSync(join(work, "src-fix.ts"), "export const fixed = true;\n");
+    expect(await guardFixPaths(config)).toEqual({ ok: true, denied: [] });
+    expect(await commitAndPush(config, clean, "AY:clean")).toMatchObject({ committed: true, pushed: true, changedFiles: ["src-fix.ts"] });
+  });
 });
 
 describe("branchForIssue", () => {

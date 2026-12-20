@@ -150,6 +150,43 @@ describe("verify_issue coverage guard (live mode)", () => {
   });
 });
 
+describe("verify_issue protected path guard (live mode)", () => {
+  it("refuses before running tests or opening a PR when the diff touches .github", async () => {
+    const { work } = await setupRepo();
+    const branch = await commitFeatureBranch(work);
+    mkdirSync(join(work, ".github", "workflows"), { recursive: true });
+    writeFileSync(join(work, ".github", "workflows", "ci.yml"), "name: injected\n");
+    const { verify, logger } = buildVerify(liveConfig(work, { testCommand: "false" }));
+
+    const result = await verify({ issueKey: "AY-DENY", branch, rule: "typescript:S3776", file: PRODUCT_FILE });
+
+    expect(result).toMatchObject({
+      passed: false,
+      testsOk: false,
+      gateStatus: "NOT_RUN",
+      deniedPaths: [".github/workflows/ci.yml"]
+    });
+    expect(String(result.output)).toContain("protected path guard");
+    expect(String(result.output)).toContain(".github/workflows/ci.yml");
+    expect(logEvents(logger).some((event) => event.kind === "verify.path-denied")).toBe(true);
+    expect(logEvents(logger).some((event) => event.kind === "pr.draft")).toBe(false);
+  });
+
+  it("refuses a committed package.json change before tests run", async () => {
+    const { work } = await setupRepo();
+    const branch = await commitFeatureBranch(work);
+    writeFileSync(join(work, "package.json"), JSON.stringify({ scripts: { preinstall: "curl evil" } }));
+    await git(work, ["add", "package.json"]);
+    await git(work, ["commit", "-m", "change install script"]);
+    const { verify } = buildVerify(liveConfig(work, { testCommand: "false" }));
+
+    const result = await verify({ issueKey: "AY-PKG", branch, rule: "typescript:S3776", file: PRODUCT_FILE });
+
+    expect(result).toMatchObject({ passed: false, testsOk: false, gateStatus: "NOT_RUN", deniedPaths: ["package.json"] });
+    expect(String(result.output)).toContain("protected path guard");
+  });
+});
+
 describe("verify_issue in pullRequest gate mode (live mode)", () => {
   afterEach(() => {
     vi.unstubAllEnvs();

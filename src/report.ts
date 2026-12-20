@@ -8,6 +8,7 @@ const OUTCOME_LABEL: Record<string, string> = {
   fixed: "PR opened",
   "tirion-failed": "Tirion could not finish the fix",
   "no-change": "Tirion made no change",
+  "path-refused": "Refused: protected path in diff",
   "review-rejected": "Reviewer rejected the diff",
   "tests-failed": "Tests failed",
   "gate-failed": "SonarQube quality gate failed",

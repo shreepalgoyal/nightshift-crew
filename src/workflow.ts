@@ -37,6 +37,8 @@ import type { GateTarget, NightIssue } from "./tools/sonar.js";
 import { buildFixPrompt, runTirion } from "./tools/tirion.js";
 import {
   commitAndPush,
+  DeniedFixPathError,
+  guardFixPaths,
   markPullRequestReady,
   openPullRequest,
   prepareBranch,
@@ -86,7 +88,7 @@ export function buildReviewer(config: Config) {
       "You are the Night Shift Reviewer for one autonomous code fix.",
       "You receive a SonarQube issue and the git diff that claims to fix it.",
       "Reply with exactly one line. Start with APPROVE when the diff is a small, relevant change that resolves the issue.",
-      "Start with REJECT: <reason> when the diff is empty, touches secrets or credentials, deletes tests, changes unrelated behaviour, or does not address the issue.",
+      "Start with REJECT: <reason> when the diff is empty, touches secrets or credentials, deletes tests, changes unrelated behaviour, touches .github/, lockfiles, package.json or sonar-project.properties, or does not address the issue.",
       "Never use tools. Keep the reply under 30 words."
     ].join(" "),
     model: config.reviewerModel || config.model,
@@ -263,13 +265,19 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
     description: "Stage, commit and push the current branch after the Reviewer approved the diff. Idempotent.",
     inputSchema: { issueKey: "string", branch: "string" },
     execute: async ({ issueKey, branch }: { issueKey: string; branch: string }) => {
-      if (!branch) return { committed: false, pushed: false, changedFiles: [] as string[], error: "no branch" };
+      if (!branch) {
+        return { committed: false, pushed: false, changedFiles: [] as string[], deniedPaths: [] as string[], error: "no branch" };
+      }
       try {
         const state = await commitAndPush(config, branch, issueKey);
         logger.event("git.commit", { issueKey, branch, ...state });
-        return { committed: state.committed, pushed: state.pushed, changedFiles: state.changedFiles, error: "" };
+        return { committed: state.committed, pushed: state.pushed, changedFiles: state.changedFiles, deniedPaths: [] as string[], error: "" };
       } catch (error) {
-        return { committed: false, pushed: false, changedFiles: [] as string[], error: String(error) };
+        const deniedPaths = error instanceof DeniedFixPathError ? error.denied : [];
+        if (deniedPaths.length > 0) {
+          logger.event("git.path-denied", { issueKey, branch, denied: deniedPaths });
+        }
+        return { committed: false, pushed: false, changedFiles: deniedPaths, deniedPaths, error: String(error) };
       }
     }
   });
@@ -297,6 +305,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           prNumber: draft?.number ?? null,
           prUrl: draft?.url ?? "",
           sonarAfter: failing ? "skipped" : "clear",
+          deniedPaths: [] as string[],
           output: failing ? "mock: quality gate failed on new cognitive complexity" : "mock: tests and quality gate passed"
         };
         logger.event("verify.done", { issueKey, ...result });
@@ -304,10 +313,26 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
       }
       let testsOk = false;
       try {
+        const pathGuard = await guardFixPaths(config);
+        if (!pathGuard.ok) {
+          const result = {
+            passed: false,
+            testsOk: false,
+            gateStatus: "NOT_RUN",
+            prNumber: null,
+            prUrl: "",
+            sonarAfter: "skipped",
+            deniedPaths: pathGuard.denied,
+            output: `protected path guard: refusing to test or publish a diff that touches ${pathGuard.denied.join(", ")}`
+          };
+          logger.event("verify.path-denied", { issueKey, branch, denied: pathGuard.denied });
+          logger.event("verify.done", { issueKey, ...result });
+          return result;
+        }
         const tests = await runTests(config);
         testsOk = tests.ok;
         if (!tests.ok) {
-          const result = { passed: false, testsOk: false, gateStatus: "NOT_RUN", output: tests.output };
+          const result = { passed: false, testsOk: false, gateStatus: "NOT_RUN", deniedPaths: [] as string[], output: tests.output };
           logger.event("verify.done", { issueKey, ...result });
           return result;
         }
@@ -316,7 +341,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           if (!existsSync(lcovFile)) {
             const reason = `no coverage report at ${lcovFile}`;
             logger.event("verify.uncharacterized", { issueKey, reason });
-            const result = { passed: false, testsOk: true, gateStatus: "NOT_RUN", output: `coverage guard: ${reason}` };
+            const result = { passed: false, testsOk: true, gateStatus: "NOT_RUN", deniedPaths: [] as string[], output: `coverage guard: ${reason}` };
             logger.event("verify.done", { issueKey, ...result });
             return result;
           }
@@ -332,7 +357,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
               const detail = diffResult.stderr.trim() || `git diff exited with code ${diffResult.code}`;
               const reason = `could not read the branch diff: ${detail}`;
               logger.event("verify.uncharacterized", { issueKey, reason });
-              const result = { passed: false, testsOk: true, gateStatus: "NOT_RUN", output: `coverage guard: ${reason}` };
+              const result = { passed: false, testsOk: true, gateStatus: "NOT_RUN", deniedPaths: [] as string[], output: `coverage guard: ${reason}` };
               logger.event("verify.done", { issueKey, ...result });
               return result;
             }
@@ -340,7 +365,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           } catch (error) {
             const reason = `could not read the branch diff: ${String(error)}`;
             logger.event("verify.uncharacterized", { issueKey, reason });
-            const result = { passed: false, testsOk: true, gateStatus: "NOT_RUN", output: `coverage guard: ${reason}` };
+            const result = { passed: false, testsOk: true, gateStatus: "NOT_RUN", deniedPaths: [] as string[], output: `coverage guard: ${reason}` };
             logger.event("verify.done", { issueKey, ...result });
             return result;
           }
@@ -355,6 +380,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
               passed: false,
               testsOk: true,
               gateStatus: "NOT_RUN",
+              deniedPaths: [] as string[],
               output: `coverage guard: ${guard.reason}`
             };
             logger.event("verify.done", { issueKey, ...result });
@@ -384,6 +410,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
               prNumber: null,
               prUrl: "",
               sonarAfter: "skipped",
+              deniedPaths: [] as string[],
               output: `could not open a draft pull request: ${draft.output.slice(-300)}`
             };
             logger.event("verify.done", { issueKey, ...result });
@@ -400,6 +427,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
               prNumber,
               prUrl,
               sonarAfter: "skipped",
+              deniedPaths: [] as string[],
               output: `opened a draft pull request but could not read its number: ${draft.output.slice(-300)}`
             };
             logger.event("verify.done", { issueKey, ...result });
@@ -438,6 +466,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           prNumber,
           prUrl,
           sonarAfter,
+          deniedPaths: [] as string[],
           output
         };
         logger.event("verify.done", { issueKey, ...result, conditions: gate.conditions as unknown as JsonValue });
@@ -447,6 +476,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           passed: false,
           testsOk,
           gateStatus: "ERROR",
+          deniedPaths: [] as string[],
           output: `verification error: ${String(error)}`
         };
         logger.event("verify.done", { issueKey, ...result });
@@ -480,7 +510,9 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
       passed: "boolean",
       prNumber: "number",
       prUrl: "string",
-      sonarAfter: "string"
+      sonarAfter: "string",
+      deniedPaths: ["string"],
+      commitDeniedPaths: ["string"]
     },
     execute: async (input: {
       issueKey: string;
@@ -503,6 +535,8 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
       prNumber: number | null;
       prUrl: string;
       sonarAfter: string;
+      deniedPaths?: string[];
+      commitDeniedPaths?: string[];
     }): Promise<JsonValue> => {
       const rawReview = String(input.review ?? "").trim();
       // Fail closed: only an explicit APPROVE from the Reviewer allows commit/PR.
@@ -518,9 +552,16 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
       let prUrl: string | null = null;
       let note = "";
 
+      const deniedPaths = [
+        ...new Set([...(input.commitDeniedPaths ?? []), ...(input.deniedPaths ?? [])].map(String).filter(Boolean))
+      ];
+
       if (!input.fixOk) {
         outcome = "tirion-failed";
         note = `Tirion exited ${input.fixExitCode} (${input.fixOutcome}). Branch ${input.branch || "(none)"} left for review.`;
+      } else if (deniedPaths.length > 0) {
+        outcome = "path-refused";
+        note = `Refused unsafe fix: diff touches protected path(s) ${deniedPaths.join(", ")}. Nothing was committed, tested or opened.`;
       } else if (!input.committed) {
         outcome = "no-change";
         note = "Tirion finished without changing any file.";
@@ -697,7 +738,9 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           passed: "{{nodes.verify.content.passed}}",
           prNumber: "{{nodes.verify.content.prNumber}}",
           prUrl: "{{nodes.verify.content.prUrl}}",
-          sonarAfter: "{{nodes.verify.content.sonarAfter}}"
+          sonarAfter: "{{nodes.verify.content.sonarAfter}}",
+          deniedPaths: "{{nodes.verify.content.deniedPaths}}",
+          commitDeniedPaths: "{{nodes.commit.content.deniedPaths}}"
         },
         failOnError: false
       }),

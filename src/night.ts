@@ -12,7 +12,7 @@ import {
   type IssueResult,
   type NightPlan
 } from "./state.js";
-import { isSafeToFix, listIssues, normalizeIssue } from "./tools/sonar.js";
+import { isSafeToFix, listIssues, normalizeIssue, type NightIssue } from "./tools/sonar.js";
 import { writeReport, type ReportOutcome } from "./report.js";
 import { runIssue } from "./workflow.js";
 
@@ -60,6 +60,58 @@ export function acquireLock(config: Config): (() => void) | null {
   };
 }
 
+/** Rules whose fixes benefit most from characterization tests; they are picked first. */
+export const PREFERRED_RULE_IDS = new Set(["S3776", "S3358"]);
+/** Rename-only rules go last so the night is not a pile of renames. */
+export const LAST_RULE_IDS = new Set(["S7726"]);
+
+export function ruleId(rule: string): string {
+  const index = rule.lastIndexOf(":");
+  return index >= 0 ? rule.slice(index + 1) : rule;
+}
+
+function rulePriority(rule: string): number {
+  const id = ruleId(rule);
+  if (PREFERRED_RULE_IDS.has(id)) return 0;
+  if (LAST_RULE_IDS.has(id)) return 2;
+  return 1;
+}
+
+/** Never pick more than about a third of the night from one rule. */
+export function ruleCap(maxIssues: number): number {
+  return Math.max(1, Math.floor(maxIssues / 3));
+}
+
+/**
+ * Rank safe issues and apply a per-rule cap. Preferred refactoring rules (cognitive complexity and
+ * nested ternaries) come first, rename-only rules last, stable within each group.
+ */
+export function selectIssues<T extends NightIssue>(issues: T[], maxIssues: number): T[] {
+  if (maxIssues <= 0) return [];
+  const cap = ruleCap(maxIssues);
+  const ranked = [...issues].sort((a, b) => rulePriority(a.rule) - rulePriority(b.rule));
+  const counts = new Map<string, number>();
+  const selected: T[] = [];
+  for (const issue of ranked) {
+    if (selected.length >= maxIssues) break;
+    const id = ruleId(issue.rule);
+    const count = counts.get(id) ?? 0;
+    if (count >= cap) continue;
+    counts.set(id, count + 1);
+    selected.push(issue);
+  }
+  return selected;
+}
+
+function ruleCounts(issues: NightIssue[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const issue of issues) {
+    const id = ruleId(issue.rule);
+    counts[id] = (counts[id] ?? 0) + 1;
+  }
+  return counts;
+}
+
 /**
  * Scan SonarQube and return tonight's plan. An existing plan is reused but refreshed: newer safe
  * issues that appeared since the last tick are appended while there is room under maxIssues.
@@ -73,11 +125,9 @@ export async function planNight(
   if (existing) return refreshPlan(config, logger, existing);
 
   logger.event("scout.scan.start", { date, projectKey: config.sonar.projectKey || "mock" });
-  const raw = await listIssues(config, config.maxIssues * 3);
-  const selected = raw
-    .filter(isSafeToFix)
-    .map(normalizeIssue)
-    .slice(0, config.maxIssues);
+  const raw = await listIssues(config, config.maxIssues * 6);
+  const safe = raw.filter(isSafeToFix).map(normalizeIssue);
+  const selected = selectIssues(safe, config.maxIssues);
 
   const plan: NightPlan = {
     date,
@@ -91,6 +141,8 @@ export async function planNight(
     date,
     scanned: raw.length,
     selected: selected.length,
+    ruleCap: ruleCap(config.maxIssues),
+    rules: ruleCounts(selected),
     issues: selected.map((issue) => issue.key)
   });
   return plan;
@@ -102,14 +154,28 @@ async function refreshPlan(config: Config, logger: RunLogger, plan: NightPlan): 
     return plan;
   }
   try {
-    const raw = await listIssues(config, config.maxIssues * 3);
+    const raw = await listIssues(config, config.maxIssues * 6);
     const known = new Set(plan.issues.map((issue) => issue.key));
     const fresh = raw
       .filter(isSafeToFix)
       .map(normalizeIssue)
       .filter((issue) => !known.has(issue.key));
     const room = Math.max(0, config.maxIssues - plan.issues.length);
-    const added = fresh.slice(0, room).map((issue) => ({ ...issue, status: "pending" as const, attempts: 0 }));
+    const cap = ruleCap(config.maxIssues);
+    const counts = new Map<string, number>();
+    for (const issue of plan.issues) {
+      const id = ruleId(issue.rule);
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    const added: Array<NightIssue & { status: "pending"; attempts: number }> = [];
+    for (const issue of [...fresh].sort((a, b) => rulePriority(a.rule) - rulePriority(b.rule))) {
+      if (added.length >= room) break;
+      const id = ruleId(issue.rule);
+      const count = counts.get(id) ?? 0;
+      if (count >= cap) continue;
+      counts.set(id, count + 1);
+      added.push({ ...issue, status: "pending", attempts: 0 });
+    }
     plan.scanned = raw.length;
     if (added.length > 0) plan.issues.push(...added);
     writeJsonAtomic(planPath(config, plan.date), plan);

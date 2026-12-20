@@ -140,6 +140,7 @@ describe("per-issue workflow tools", () => {
 
     const cases: Array<[Record<string, unknown>, string]> = [
       [{ fixOk: false, fixExitCode: 1, fixOutcome: "failed" }, "tirion-failed"],
+      [{ committed: false, deniedPaths: [".github/workflows/ci.yml"], commitDeniedPaths: [".github/workflows/ci.yml"] }, "path-refused"],
       [{ committed: false }, "no-change"],
       [{ review: "REJECT: unrelated refactor" }, "review-rejected"],
       [{ testsOk: false, passed: false }, "tests-failed"],
@@ -152,6 +153,7 @@ describe("per-issue workflow tools", () => {
       expect(result.outcome, `case ${index}`).toBe(expected);
       if (expected === "fixed") expect(result.prUrl).toContain("/pull/");
       else expect(result.prUrl).toBeNull();
+      if (expected === "path-refused") expect(result.note).toContain("Refused unsafe fix");
     }
   });
 

@@ -66,20 +66,20 @@ export async function listIssues(config: Config, limit: number): Promise<SonarIs
     return [
       {
         key: "mock-issue-1",
-        rule: "typescript:S1854",
-        message: "Remove this useless assignment to local variable \"unused\".",
+        rule: "typescript:S3776",
+        message: "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
         component: `${config.sonar.projectKey || "mock"}:src/greet.ts`,
         line: 12,
-        severity: "MAJOR",
+        severity: "CRITICAL",
         type: "CODE_SMELL"
       },
       {
         key: "mock-issue-2",
-        rule: "typescript:S6582",
-        message: "Prefer using an optional chain expression instead, as it's more concise and easier to read.",
+        rule: "typescript:S3358",
+        message: "Extract this nested ternary operation into an independent statement.",
         component: `${config.sonar.projectKey || "mock"}:src/format.ts`,
         line: 4,
-        severity: "MINOR",
+        severity: "MAJOR",
         type: "CODE_SMELL"
       },
       {

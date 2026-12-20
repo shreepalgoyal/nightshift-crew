@@ -182,6 +182,7 @@ export function buildFixPrompt(issue: {
     `Requirements:`,
     `- Make the smallest change that resolves the issue.`,
     `- Do not refactor unrelated code, do not reformat whole files, and do not add dependencies.`,
+    `- Never modify .github/**, lockfiles, package.json, or sonar-project.properties; the crew refuses any fix that touches them.`,
     `- Keep the existing tests passing; add or update a test only if the behavior changed.`,
     `- Do not commit, push, or open a pull request. The Night Shift crew handles git.`,
     `- When you are done, reply with a two-sentence summary of what you changed.`
