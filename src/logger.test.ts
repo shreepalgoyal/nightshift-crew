@@ -31,6 +31,17 @@ describe("run logger", () => {
   });
 });
 
+describe("log context and date labels", () => {
+  it("accepts a day label and adds child context to every line", () => {
+    const dir = tempDir();
+    const logger = createRunLogger(dir, "2026-12-21").child({ tickAt: "2026-12-20T19:00:00.000Z" });
+    logger.event("issue.start", { issueKey: "k" });
+    const line = JSON.parse(readFileSync(logger.path, "utf8").trim()) as Record<string, unknown>;
+    expect(logger.path).toBe(join(dir, "2026-12-21.jsonl"));
+    expect(line).toMatchObject({ kind: "issue.start", issueKey: "k", tickAt: "2026-12-20T19:00:00.000Z" });
+  });
+});
+
 describe("date labels", () => {
   it("uses the UTC calendar day", () => {
     const lateEveningIst = new Date("2026-12-18T20:30:00.000Z");

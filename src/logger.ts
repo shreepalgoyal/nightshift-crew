@@ -8,19 +8,27 @@ import { join } from "node:path";
 export interface RunLogger {
   readonly path: string;
   event(kind: string, data?: Record<string, unknown>): void;
+  /** Return a logger that adds fixed context fields (for example the tick time) to every line. */
+  child(context: Record<string, unknown>): RunLogger;
 }
 
-export function createRunLogger(runsDir: string, date = new Date()): RunLogger {
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+export function createRunLogger(runsDir: string, date: Date | string = new Date()): RunLogger {
   mkdirSync(runsDir, { recursive: true });
-  const day = date.toISOString().slice(0, 10);
+  const day = typeof date === "string" ? (ISO_DAY.test(date) ? date : new Date(date).toISOString().slice(0, 10)) : date.toISOString().slice(0, 10);
   const path = join(runsDir, `${day}.jsonl`);
-  return {
+  const make = (context: Record<string, unknown>): RunLogger => ({
     path,
     event(kind, data = {}) {
-      const line = JSON.stringify({ at: new Date().toISOString(), kind, ...data });
+      const line = JSON.stringify({ at: new Date().toISOString(), kind, ...context, ...data });
       appendFileSync(path, `${line}\n`);
+    },
+    child(extra) {
+      return make({ ...context, ...extra });
     }
-  };
+  });
+  return make({});
 }
 
 export function utcDay(date = new Date()): string {

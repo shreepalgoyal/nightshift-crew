@@ -1,10 +1,12 @@
-import { createRunLogger } from "./logger.js";
+import { createRunLogger, nightDate } from "./logger.js";
 import { tick, type TickResult } from "./tick.js";
 import type { Config } from "./config.js";
 
 export interface ShiftOptions {
   /** How long to stay on shift. Omit to run until a signal arrives. */
   hours?: number;
+  /** Logical night date (YYYY-MM-DD) for state and log naming; defaults to the UTC day at start. */
+  date?: string;
   /** Exact duration in ms; overrides hours (used by tests and scripts). */
   durationMs?: number;
   /** How often to wake up and check whether a tick is due. */
@@ -47,7 +49,8 @@ export async function runShift(config: Config, options: ShiftOptions = {}): Prom
   const startedMs = now();
   const stopAt = durationMs !== undefined ? startedMs + Math.max(0, durationMs) : Number.POSITIVE_INFINITY;
   const startedAt = new Date(startedMs).toISOString();
-  const logger = createRunLogger(config.runsDir, new Date(startedMs));
+  const shiftDate = options.date ?? nightDate(new Date(startedMs));
+  const logger = createRunLogger(config.runsDir, shiftDate);
 
   let signal: string | null = null;
   const onSignal = (name: string) => () => {
@@ -63,6 +66,7 @@ export async function runShift(config: Config, options: ShiftOptions = {}): Prom
   }
 
   logger.event("shift.start", {
+    date: shiftDate,
     hours: options.hours ?? null,
     pollMs,
     mock: config.mock,
@@ -83,7 +87,7 @@ export async function runShift(config: Config, options: ShiftOptions = {}): Prom
       ticks += 1;
       let result: TickResult | undefined;
       try {
-        result = await tick(config, undefined, new Date(now()));
+        result = await tick(config, shiftDate, new Date(now()));
         if (result.status === "ran") ran += 1;
         else if (result.status === "idle") idle += 1;
         else errors += 1;
@@ -125,6 +129,6 @@ export async function runShift(config: Config, options: ShiftOptions = {}): Prom
     reason,
     signal
   };
-  logger.event("shift.stop", { ...summary });
+  logger.event("shift.stop", { date: shiftDate, ...summary });
   return summary;
 }

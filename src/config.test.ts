@@ -14,6 +14,7 @@ const ENV_KEYS = [
   "NIGHTSHIFT_LCOV_PATH",
   "NIGHTSHIFT_MAX_ISSUES",
   "NIGHTSHIFT_MAX_PRS",
+  "NIGHTSHIFT_EXCLUDE_ISSUE_KEYS",
   "NIGHTSHIFT_ISSUES_PER_RUN",
   "NIGHTSHIFT_ISSUE_SPACING_MS",
   "NIGHTSHIFT_INTERVAL_MS",
@@ -61,6 +62,7 @@ describe("loadConfig", () => {
     expect(config.tirionRetries).toBe(2);
     expect(config.maxIssues).toBe(8);
     expect(config.maxPrs).toBe(3);
+    expect(config.excludeIssueKeys).toEqual([]);
     expect(config.issuesPerRun).toBe(0);
     expect(config.issueSpacingMs).toBe(0);
     expect(config.sonar.hostUrl).toBe("https://sonarqube.us");
@@ -97,6 +99,8 @@ describe("loadConfig", () => {
     expect(config.coverageGuard).toBe(false);
     expect(config.lcovPath).toBe("tmp/custom-lcov.info");
     expect(config.testCommand).toBe("node --test");
+    vi.stubEnv("NIGHTSHIFT_EXCLUDE_ISSUE_KEYS", " key-1, key-2 ,");
+    expect(loadConfig({ repoRoot: "/tmp/nightshift-config-test" }).excludeIssueKeys).toEqual(["key-1", "key-2"]);
   });
 
   it("keeps mock mode offline even when live models are set in the environment", () => {

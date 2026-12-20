@@ -38,6 +38,11 @@ export interface Config {
   lcovPath: string;
   maxIssues: number;
   maxPrs: number;
+  /**
+   * Sonar issue keys to leave out of every plan. Used to keep validation runs out of a fresh
+   * overnight plan; comma-separated via NIGHTSHIFT_EXCLUDE_ISSUE_KEYS.
+   */
+  excludeIssueKeys: string[];
   /** Maximum pending issues to process per run; 0 means unlimited. */
   issuesPerRun: number;
   /** Delay in ms between processed issues; 0 means no delay. */
@@ -121,6 +126,10 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     lcovPath: env("NIGHTSHIFT_LCOV_PATH", "coverage/lcov.info"),
     maxIssues: num("NIGHTSHIFT_MAX_ISSUES", 8),
     maxPrs: num("NIGHTSHIFT_MAX_PRS", 3),
+    excludeIssueKeys: env("NIGHTSHIFT_EXCLUDE_ISSUE_KEYS")
+      .split(",")
+      .map((key) => key.trim())
+      .filter(Boolean),
     issuesPerRun: num("NIGHTSHIFT_ISSUES_PER_RUN", 0),
     issueSpacingMs: num("NIGHTSHIFT_ISSUE_SPACING_MS", 0),
     intervalMs: num("NIGHTSHIFT_INTERVAL_MS", DEFAULT_INTERVAL_MS),

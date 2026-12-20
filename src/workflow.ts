@@ -18,6 +18,9 @@ import {
   type AgentWorkflowCheckpoint,
   type AgentWorkflowStreamEvent,
   type JsonValue,
+  type ModelProvider,
+  type ModelResponse,
+  type ModelStreamEvent,
   type OmegaWorkflow,
   type ToolDefinition
 } from "@future-agi/omega-core";
@@ -56,6 +59,47 @@ import { countRuleIssues, waitForGate } from "./tools/sonar.js";
 import { evaluateCoverageGuard } from "./tools/coverage.js";
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Split a `vendor:model` string into provider and model id. */
+function splitModelRoute(model: string): { provider: string; model: string } {
+  const index = model.indexOf(":");
+  if (index > 0) return { provider: model.slice(0, index), model: model.slice(index + 1) };
+  return { provider: "", model };
+}
+
+/** Tirion's configured provider/model, from its env or the crew's model setting. */
+function tirionConfiguredRoute(config: Config): { provider: string; model: string } {
+  const envProvider = process.env.TIRION_BUILD_PROVIDER_PROFILE?.trim() ?? "";
+  const envModel = process.env.TIRION_BUILD_BASE_MODEL?.trim() ?? "";
+  const fallback = splitModelRoute(config.model);
+  return {
+    provider: envProvider || fallback.provider,
+    model: envModel || fallback.model
+  };
+}
+
+/** Provider/model evidence to put on every Tirion log line. */
+function tirionRouteFields(
+  configured: { provider: string; model: string },
+  result: {
+    provider: string;
+    configuredModel: string;
+    effectiveModel: string;
+    routes: Array<{
+      requestedProvider: string;
+      requestedModel: string;
+      servedProvider: string;
+      servedModel: string;
+    }>;
+  }
+) {
+  return {
+    provider: result.provider || configured.provider,
+    model: result.effectiveModel || result.configuredModel || configured.model,
+    configuredModel: result.configuredModel || configured.model,
+    servedRoutes: result.routes
+  };
+}
 
 export interface IssueWorkflowDeps {
   config: Config;
@@ -122,11 +166,67 @@ export function parseReview(raw: string): ParsedReview {
   return { verdict: "approve", text: cleaned.slice(0, 300) };
 }
 
-export function createRuntime(config: Config, tools: readonly ToolDefinition[]): OmegaRuntime {
+/**
+ * Wrap a model provider so every response logs the configured provider/model and, when Omega's
+ * direct OpenRouter route reports it, the upstream provider and model that actually served it.
+ * Means and models still pass through untouched.
+ */
+export function instrumentProvider(
+  provider: ModelProvider,
+  config: Config,
+  logger: RunLogger,
+  issueKey: string
+): ModelProvider {
+  const route = splitModelRoute(config.reviewerModel || config.model);
+  const logResponse = (response: ModelResponse): void => {
+    const metadata = (response.metadata ?? {}) as Record<string, unknown>;
+    const servedProvider = typeof metadata.servedProvider === "string" && metadata.servedProvider ? metadata.servedProvider : null;
+    const servedModel = typeof metadata.servedModel === "string" && metadata.servedModel ? metadata.servedModel : route.model;
+    logger.event("reviewer.call", {
+      issueKey,
+      provider: route.provider,
+      model: route.model,
+      servedProvider,
+      servedModel,
+      usage: response.usage ?? null
+    });
+  };
+  return new Proxy(provider, {
+    get(target, prop) {
+      if (prop === "generate") {
+        return async (request: Parameters<ModelProvider["generate"]>[0]): Promise<ModelResponse> => {
+          const response = await target.generate(request);
+          logResponse(response);
+          return response;
+        };
+      }
+      if (prop === "stream") {
+        const stream = target.stream;
+        if (!stream) return undefined;
+        return async function* (request: Parameters<NonNullable<ModelProvider["stream"]>>[0]): AsyncIterable<ModelStreamEvent> {
+          for await (const event of stream.call(target, request)) {
+            if (event.kind === "model.stream.completed" && event.response) logResponse(event.response);
+            yield event;
+          }
+        };
+      }
+      const value = Reflect.get(target, prop, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    }
+  });
+}
+
+export function createRuntime(
+  config: Config,
+  tools: readonly ToolDefinition[],
+  hooks?: { logger?: RunLogger; issueKey?: string }
+): OmegaRuntime {
   const toolRegistry = new ToolRegistry();
   for (const definition of tools) toolRegistry.register(definition);
   const providers = new ProviderRegistry();
-  providers.register(config.model === "echo" ? echoModel() : createProviderFromModel(config.model));
+  const base = config.model === "echo" ? echoModel() : createProviderFromModel(config.model);
+  const provider = hooks?.logger ? instrumentProvider(base, config, hooks.logger, hooks.issueKey ?? "") : base;
+  providers.register(provider);
   return new OmegaRuntime({ tools: toolRegistry, providers });
 }
 
@@ -134,8 +234,32 @@ export function createRuntime(config: Config, tools: readonly ToolDefinition[]):
  * Checkpoint saver. Runs synchronously inside the runner's awaited event handler, writing to a
  * temp file and renaming it so a SIGKILL mid-write never corrupts the last good checkpoint.
  */
-export function checkpointSaver(path: string, logger: RunLogger, issueKey: string) {
+export function checkpointSaver(
+  path: string,
+  logger: RunLogger,
+  issueKey: string,
+  reviewerRoute?: { provider: string; model: string }
+) {
   return (event: AgentWorkflowStreamEvent): void => {
+    if (event.kind === "workflow.step.started" && event.nodeId === "review") {
+      logger.event("reviewer.start", {
+        issueKey,
+        superstep: event.superstep ?? null,
+        provider: reviewerRoute?.provider ?? "",
+        model: reviewerRoute?.model ?? ""
+      });
+      return;
+    }
+    if (event.kind === "workflow.step.finished" && event.nodeId === "review") {
+      logger.event("reviewer.done", {
+        issueKey,
+        superstep: event.superstep ?? null,
+        attempt: event.attempt ?? null,
+        provider: reviewerRoute?.provider ?? "",
+        model: event.model ?? reviewerRoute?.model ?? ""
+      });
+      return;
+    }
     if (event.kind === "workflow.checkpointed" && event.checkpoint) {
       writeJsonAtomic(path, {
         savedAt: new Date().toISOString(),
@@ -251,7 +375,14 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
         };
       }
 
-      logger.event("tirion.characterize.start", { issueKey: input.issueKey, file: input.file, rule: input.rule });
+      const tirionRoute = tirionConfiguredRoute(config);
+      logger.event("tirion.characterize.start", {
+        issueKey: input.issueKey,
+        file: input.file,
+        rule: input.rule,
+        provider: tirionRoute.provider,
+        model: tirionRoute.model
+      });
       const result = await runTirion({
         bin: config.tirionBin,
         prompt: buildCharacterizePrompt({
@@ -290,7 +421,8 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
         exitCode: result.exitCode,
         outcome: result.outcome,
         durationMs: result.durationMs,
-        sessionId: result.sessionId
+        sessionId: result.sessionId,
+        ...tirionRouteFields(tirionRoute, result)
       });
       if (!result.ok) {
         await resetWorktree(config);
@@ -347,7 +479,14 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
       "Runs `tirion --prompt ... --format result-json --prompt-permission-mode fail-on-ask`.",
     inputSchema: { issueKey: "string", rule: "string", message: "string", file: "string", line: "number" },
     execute: async (input: { issueKey: string; rule: string; message: string; file: string; line: number }) => {
-      logger.event("tirion.fix.start", { issueKey: input.issueKey, file: input.file, rule: input.rule });
+      const tirionRoute = tirionConfiguredRoute(config);
+      logger.event("tirion.fix.start", {
+        issueKey: input.issueKey,
+        file: input.file,
+        rule: input.rule,
+        provider: tirionRoute.provider,
+        model: tirionRoute.model
+      });
       if (config.mock) {
         await delay(config.stepDelayMs);
         const result = {
@@ -390,7 +529,12 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
         durationMs: result.durationMs,
         attempts: result.attempts
       };
-      logger.event("tirion.fix.done", { issueKey: input.issueKey, ...shaped, stderrTail: result.stderrTail.slice(-300) });
+      logger.event("tirion.fix.done", {
+        issueKey: input.issueKey,
+        ...shaped,
+        ...tirionRouteFields(tirionRoute, result),
+        stderrTail: result.stderrTail.slice(-300)
+      });
       return shaped;
     }
   });
@@ -1018,7 +1162,7 @@ export async function runIssue(
   }
 
   const { workflow, agents, tools } = buildIssueWorkflow(deps);
-  const runtime = createRuntime(config, tools);
+  const runtime = createRuntime(config, tools, { logger, issueKey: issue.key });
   const ckptFile = checkpointPath(config, date, issue.key);
   const runner = new AgentWorkflowRunner({
     runtime,
@@ -1027,7 +1171,7 @@ export async function runIssue(
     // files), so an in-flight step is deliberately re-run on resume instead of being refused by the
     // tool journal. `false` records that choice and silences the absent-journal warning.
     journal: false,
-    onEvent: checkpointSaver(ckptFile, logger, issue.key)
+    onEvent: checkpointSaver(ckptFile, logger, issue.key, splitModelRoute(config.reviewerModel || config.model))
   });
 
   const saved = readJson<SavedCheckpoint>(ckptFile);

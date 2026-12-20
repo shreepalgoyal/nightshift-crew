@@ -110,7 +110,11 @@ export async function planNight(
 
   logger.event("scout.scan.start", { date, projectKey: config.sonar.projectKey || "mock" });
   const raw = await listIssues(config, config.maxIssues * 6);
-  const safe = raw.filter(isSafeToFix).map(normalizeIssue);
+  const excluded = new Set(config.excludeIssueKeys);
+  const safe = raw
+    .filter(isSafeToFix)
+    .map(normalizeIssue)
+    .filter((issue) => !excluded.has(issue.key));
   const selected = selectIssues(safe, config.maxIssues);
 
   const plan: NightPlan = {
@@ -140,10 +144,11 @@ async function refreshPlan(config: Config, logger: RunLogger, plan: NightPlan): 
   try {
     const raw = await listIssues(config, config.maxIssues * 6);
     const known = new Set(plan.issues.map((issue) => issue.key));
+    const excluded = new Set(config.excludeIssueKeys);
     const fresh = raw
       .filter(isSafeToFix)
       .map(normalizeIssue)
-      .filter((issue) => !known.has(issue.key));
+      .filter((issue) => !known.has(issue.key) && !excluded.has(issue.key));
     const room = Math.max(0, config.maxIssues - plan.issues.length);
     const cap = ruleCap(config.maxIssues);
     const counts = new Map<string, number>();
@@ -187,8 +192,13 @@ export interface NightOutcome {
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-export async function runNight(config: Config, date = nightDate(), now = new Date()): Promise<NightOutcome> {
-  const logger = createRunLogger(config.runsDir, now);
+export async function runNight(
+  config: Config,
+  date = nightDate(),
+  now = new Date(),
+  providedLogger?: RunLogger
+): Promise<NightOutcome> {
+  const logger = providedLogger ?? createRunLogger(config.runsDir, date);
   const release = acquireLock(config);
   if (!release) {
     logger.event("night.skipped", { date, reason: "lock-held" });

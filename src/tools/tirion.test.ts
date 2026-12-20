@@ -2,7 +2,7 @@ import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { tempDir } from "../test-utils.js";
-import { buildCharacterizePrompt, buildFixPrompt, runTirion, tirionChildEnv } from "./tirion.js";
+import { buildCharacterizePrompt, buildFixPrompt, extractTirionRoutes, runTirion, tirionChildEnv } from "./tirion.js";
 
 const FAKE_TIRION = `#!/usr/bin/env node
 const fs = require("node:fs");
@@ -24,6 +24,20 @@ if (mode === "SLEEP") {
   fs.writeFileSync(file, String(n + 1));
   if (n < 2) process.exit(75);
   process.stdout.write(JSON.stringify({ final_text: "recovered", outcome: "completed", session_id: "s-retry" }));
+} else if (mode === "ROUTE") {
+  process.stdout.write(JSON.stringify({
+    final_text: "routed", outcome: "completed", session_id: "s-route",
+    provider: "openrouter",
+    configured_model: "deepseek/deepseek-v4.1-flash-1214",
+    effective_model: "deepseek/deepseek-v4.1-flash-1214",
+    usage: {
+      turn: { provider_requests: [{ requested_provider: "openrouter", requested_model: "deepseek/deepseek-v4.1-flash-1214", served_provider: "modelrun", served_model: "deepseek/deepseek-v4.1-flash-1214" }] },
+      session: { provider_requests: [
+        { requested_provider: "openrouter", requested_model: "deepseek/deepseek-v4.1-flash-1214", served_provider: "modelrun", served_model: "deepseek/deepseek-v4.1-flash-1214" },
+        { requested_provider: "openrouter", requested_model: "deepseek/deepseek-v4.1-flash-1214", served_provider: "modelrun", served_model: "deepseek/deepseek-v4.1-flash-1214" }
+      ] }
+    }
+  }));
 } else if (mode === "ENV") {
   process.stdout.write(JSON.stringify({ final_text: JSON.stringify({
     sonar: process.env.SONAR_TOKEN ?? null,
@@ -116,6 +130,23 @@ describe("runTirion", () => {
     });
     expect(result.usage).toEqual({ tokens: 3 });
     expect(result.durationMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it("records the provider, model and served routes from result-json", async () => {
+    const result = await runTirion({ bin, prompt: "ROUTE", cwd: tempDir(), timeoutMs: 5_000 });
+    expect(result.provider).toBe("openrouter");
+    expect(result.configuredModel).toBe("deepseek/deepseek-v4.1-flash-1214");
+    expect(result.effectiveModel).toBe("deepseek/deepseek-v4.1-flash-1214");
+    expect(result.routes).toEqual([
+      {
+        requestedProvider: "openrouter",
+        requestedModel: "deepseek/deepseek-v4.1-flash-1214",
+        servedProvider: "modelrun",
+        servedModel: "deepseek/deepseek-v4.1-flash-1214"
+      }
+    ]);
+    expect(extractTirionRoutes({ session: { provider_requests: "bad" } })).toEqual([]);
+    expect(extractTirionRoutes(null)).toEqual([]);
   });
 
   it("falls back to plain text when stdout is not JSON", async () => {

@@ -1,5 +1,12 @@
 import { spawn } from "node:child_process";
 
+export interface TirionRoute {
+  requestedProvider: string;
+  requestedModel: string;
+  servedProvider: string;
+  servedModel: string;
+}
+
 export interface TirionResult {
   ok: boolean;
   exitCode: number | null;
@@ -7,6 +14,12 @@ export interface TirionResult {
   finalText: string;
   sessionId: string;
   usage: unknown;
+  /** Provider adapter Tirion called (for example openrouter). */
+  provider: string;
+  configuredModel: string;
+  effectiveModel: string;
+  /** Unique requested/served provider+model pairs from Tirion's provider_requests evidence. */
+  routes: TirionRoute[];
   stderrTail: string;
   durationMs: number;
   timedOut: boolean;
@@ -99,17 +112,56 @@ function spawnTirion(options: TirionRunOptions): Promise<SpawnOutcome> {
   });
 }
 
+function textField(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+/** Pull unique provider/model routes out of Tirion's result-json usage evidence. */
+export function extractTirionRoutes(usage: unknown): TirionRoute[] {
+  if (!usage || typeof usage !== "object") return [];
+  const record = usage as Record<string, unknown>;
+  const section =
+    (record.session && typeof record.session === "object" ? (record.session as Record<string, unknown>) : undefined) ??
+    (record.turn && typeof record.turn === "object" ? (record.turn as Record<string, unknown>) : undefined);
+  const requests = Array.isArray(section?.provider_requests) ? section.provider_requests : [];
+  const seen = new Set<string>();
+  const routes: TirionRoute[] = [];
+  for (const raw of requests) {
+    if (!raw || typeof raw !== "object") continue;
+    const request = raw as Record<string, unknown>;
+    const route: TirionRoute = {
+      requestedProvider: textField(request.requested_provider),
+      requestedModel: textField(request.requested_model),
+      servedProvider: textField(request.served_provider),
+      servedModel: textField(request.served_model)
+    };
+    if (!route.requestedProvider && !route.servedProvider && !route.requestedModel && !route.servedModel) continue;
+    const key = JSON.stringify(route);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    routes.push(route);
+  }
+  return routes;
+}
+
 function parseTirionOutput(stdout: string, timedOut: boolean, exitCode: number | null): {
   finalText: string;
   outcome: string;
   sessionId: string;
   usage: unknown;
+  provider: string;
+  configuredModel: string;
+  effectiveModel: string;
+  routes: TirionRoute[];
 } {
   let parsed: {
     final_text?: string;
     outcome?: string;
     session_id?: string;
     usage?: unknown;
+    provider?: unknown;
+    configured_model?: unknown;
+    effective_model?: unknown;
   } = {};
   const trimmed = stdout.trim();
   if (trimmed) {
@@ -120,11 +172,23 @@ function parseTirionOutput(stdout: string, timedOut: boolean, exitCode: number |
       parsed = { final_text: trimmed };
     }
   }
+  const usage = parsed.usage ?? null;
+  const routes = extractTirionRoutes(usage);
+  const provider = textField(parsed.provider) || routes.find((route) => route.requestedProvider)?.requestedProvider || "";
+  const configuredModel = textField(parsed.configured_model) || routes.find((route) => route.requestedModel)?.requestedModel || "";
+  const effectiveModel =
+    textField(parsed.effective_model) ||
+    routes.find((route) => route.servedModel)?.servedModel ||
+    configuredModel;
   return {
     finalText: parsed.final_text ?? "",
     outcome: parsed.outcome ?? (timedOut ? "timed_out" : exitCode === 0 ? "completed" : "failed"),
     sessionId: parsed.session_id ?? "",
-    usage: parsed.usage ?? null
+    usage,
+    provider,
+    configuredModel,
+    effectiveModel,
+    routes
   };
 }
 
@@ -140,6 +204,10 @@ async function runTirionOnce(options: TirionRunOptions, attempt: number): Promis
     finalText: parsed.finalText,
     sessionId: parsed.sessionId,
     usage: parsed.usage,
+    provider: parsed.provider,
+    configuredModel: parsed.configuredModel,
+    effectiveModel: parsed.effectiveModel,
+    routes: parsed.routes,
     stderrTail: stderr.slice(-2_000),
     durationMs,
     timedOut,

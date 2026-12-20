@@ -177,7 +177,7 @@ For an unattended run on a laptop, run the shift from a **separate clone** so yo
 ```bash
 git clone https://github.com/<you>/<repo> ../nightshift-worker && cd ../nightshift-worker
 cp ../<repo>/.env .env
-caffeinate -dimsu nohup npx tsx src/cli.ts shift --hours 6 --json > runs/shift.out 2>&1 &
+caffeinate -dimsu nohup npx tsx src/cli.ts shift --date 2026-12-21 --hours 6.5 --json > runs/shift.out 2>&1 &
 ```
 
 If the machine is not trustworthy for six hours (battery, sleep, Wi-Fi), move the same command to a cheap VPS instead: `git clone`, copy `.env`, `nohup` the shift, and `scp` the `runs/` and `MORNING_REPORT.md` evidence back. A dropped laptop costs the whole qualification; a $5 VPS does not.
@@ -191,7 +191,7 @@ The worker clone commits only code fixes: `runs/`, `.omega/`, `.demo/`, `MORNING
 ## What you wake up to
 
 - **`MORNING_REPORT.md`** — every fixed issue with its PR link, gate result, Reviewer verdict and Tirion's own summary; every issue that needs attention with the branch left behind; what is still queued; and a timeline built from the run log.
-- **`runs/<UTC day>.jsonl`** — one JSON object per event (`shift.start`, `tick.idle`, `tick.due`, `scout.plan`, `scout.refresh`, `issue.start`, `issue.resume`, `workflow.checkpointed`, `tirion.characterize.start`, `tirion.characterize.done`, `characterization.commit`, `characterization.rejected`, `git.commit`, `tirion.fix.done`, `verify.done`, `issue.published`, `report.written`, `shift.stop`, …). Heartbeats from `shift` are timestamped proof the crew was alive unattended.
+- **`runs/<night date>.jsonl`** — one JSON object per event (`shift.start`, `tick.idle`, `tick.due`, `scout.plan`, `scout.refresh`, `issue.start`, `issue.resume`, `workflow.checkpointed`, `tirion.characterize.start`, `tirion.characterize.done`, `characterization.commit`, `characterization.rejected`, `git.commit`, `tirion.fix.done`, `verify.done`, `issue.published`, `report.written`, `shift.stop`, …). `--date YYYY-MM-DD` names the state directory and log file for the night (defaults to the current UTC day). Every line written during a tick carries `tickAt`, and `tirion.*.done` / `reviewer.call` lines record the configured provider and model plus the upstream provider/model that served each call. Heartbeats from `shift` are timestamped proof the crew was alive unattended. `NIGHTSHIFT_EXCLUDE_ISSUE_KEYS` keeps earlier validation issues out of a fresh plan.
 
 ### Safety rails (it is safe to leave alone)
 

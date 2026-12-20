@@ -9,7 +9,7 @@ const DATE = "2026-12-19";
 // A far-future clock keeps assertions deterministic no matter when the suite runs.
 const T0 = new Date("2030-01-01T00:00:00.000Z");
 
-function logEvents(root: string, day = "2030-01-01"): Array<{ kind: string; [key: string]: unknown }> {
+function logEvents(root: string, day = DATE): Array<{ kind: string; [key: string]: unknown }> {
   const file = join(root, "runs", `${day}.jsonl`);
   if (!existsSync(file)) return [];
   return readFileSync(file, "utf8")
@@ -71,8 +71,23 @@ describe("tick", () => {
     expect(idle.nextRunAt).toBe(new Date(finished.getTime() + 60_000).toISOString());
     expect(idle.message).toContain("not due");
 
-    const kinds = logEvents(root).map((event) => event.kind);
+    const events = logEvents(root);
+    const kinds = events.map((event) => event.kind);
     expect(kinds).toEqual(expect.arrayContaining(["tick.due", "night.start", "tick.done", "tick.idle"]));
+    expect(events.every((event) => typeof event.tickAt === "string")).toBe(true);
+    expect(events.find((event) => event.kind === "tick.due")?.tickAt).toBe(T0.toISOString());
+  });
+
+  it("labels the log with the logical night date and excludes configured issue keys", async () => {
+    const root = tempDir();
+    const config = mockConfig(root, { intervalMs: 60_000, excludeIssueKeys: ["mock-issue-1"] });
+    const freshDate = "2026-12-21";
+    const run = await tick(config, freshDate, new Date("2026-12-20T19:00:00.000Z"));
+    expect(run.status).toBe("ran");
+    expect(existsSync(join(root, "runs", "2026-12-21.jsonl"))).toBe(true);
+    expect(existsSync(join(root, "runs", "2026-12-20.jsonl"))).toBe(false);
+    expect(run.outcome?.plan.issues.map((issue) => issue.key)).not.toContain("mock-issue-1");
+    expect(run.outcome?.plan.issues).toHaveLength(2);
   });
 
   it("re-scans on later ticks without redoing finished issues", async () => {

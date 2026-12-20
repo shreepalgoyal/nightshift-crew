@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mockConfig, tempDir } from "./test-utils.js";
-import { buildIssueWorkflow, buildReviewer, createRuntime, parseReview, runIssue } from "./workflow.js";
+import { buildIssueWorkflow, buildReviewer, createRuntime, instrumentProvider, parseReview, runIssue } from "./workflow.js";
 import { createRunLogger } from "./logger.js";
 import { checkpointPath, loadIssueResult, type IssueResult } from "./state.js";
 import type { IssueResult as Result } from "./state.js";
@@ -245,6 +245,35 @@ describe("per-issue workflow tools", () => {
   });
 });
 
+describe("provider route logging", () => {
+  it("records the served provider and model reported in response metadata", async () => {
+    const root = tempDir();
+    const config = mockConfig(root);
+    const logger = createRunLogger(root, "2026-12-19");
+    const provider = {
+      id: "echo",
+      supports: ["text"],
+      generate: async () => ({
+        content: "APPROVE",
+        metadata: { servedProvider: "modelrun", servedModel: "deepseek/deepseek-v4.1-flash-1214" },
+        usage: { inputTokens: 12, outputTokens: 1 }
+      })
+    };
+    const wrapped = instrumentProvider(provider as unknown as Parameters<typeof instrumentProvider>[0], config, logger, "issue-1");
+    expect(wrapped.id).toBe("echo");
+    await wrapped.generate({} as Parameters<typeof wrapped.generate>[0]);
+    const event = JSON.parse(readFileSync(logger.path, "utf8").trim()) as Record<string, unknown>;
+    expect(event).toMatchObject({
+      kind: "reviewer.call",
+      issueKey: "issue-1",
+      provider: "",
+      model: "echo",
+      servedProvider: "modelrun",
+      servedModel: "deepseek/deepseek-v4.1-flash-1214"
+    });
+  });
+});
+
 describe("runIssue", () => {
   it("runs the whole mock workflow, checkpoints each step and caches the result", async () => {
     const root = tempDir();
@@ -287,9 +316,14 @@ describe("runIssue", () => {
     ]);
 
     const log = readFileSync(logger.path, "utf8");
-    for (const kind of ["issue.start", "workflow.checkpointed", "git.commit", "verify.done", "issue.published", "issue.workflow.finished"]) {
+    for (const kind of ["issue.start", "workflow.checkpointed", "git.commit", "verify.done", "issue.published", "issue.workflow.finished", "reviewer.start", "reviewer.done"]) {
       expect(log).toContain(`"kind":"${kind}"`);
     }
+    const logged = log.split("\n").filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
+    const reviewerDone = logged.find((event) => event.kind === "reviewer.done");
+    expect(reviewerDone).toMatchObject({ model: "echo", provider: "" });
+    const reviewerCall = logged.find((event) => event.kind === "reviewer.call");
+    expect(reviewerCall).toMatchObject({ model: "echo", provider: "", servedModel: "echo", servedProvider: null });
 
     const second = await runIssue(deps, issue);
     expect(second).toMatchObject({ status: "cached", resumedFrom: null });

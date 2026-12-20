@@ -111,6 +111,26 @@ describe("shift supervisor", () => {
     expect(kinds).toContain("tick.done");
   });
 
+  it("uses the requested logical date for the log and tick state", async () => {
+    const root = tempDir();
+    const config = mockConfig(root, { intervalMs: 600_000, pollMs: 100 });
+    let nowMs = Date.parse("2026-12-20T19:00:00.000Z");
+    const summary = await runShift(config, {
+      date: "2026-12-21",
+      durationMs: 100,
+      pollMs: 100,
+      now: () => nowMs,
+      sleep: async (ms) => {
+        nowMs += ms;
+      }
+    });
+    expect(summary.ran).toBe(1);
+    expect(existsSync(join(root, "runs", "2026-12-21.jsonl"))).toBe(true);
+    expect(existsSync(join(root, "runs", "2026-12-20.jsonl"))).toBe(false);
+    const planFile = join(root, ".omega", "nights", "2026-12-21", "plan.json");
+    expect(existsSync(planFile)).toBe(true);
+  });
+
   it("supports an indefinite shift that runs until a signal arrives", async () => {
     const root = tempDir();
     const config = mockConfig(root, { intervalMs: 600_000, pollMs: 25 });

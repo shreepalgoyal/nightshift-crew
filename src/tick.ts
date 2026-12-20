@@ -83,9 +83,12 @@ function summarizeOutcome(outcome: NightOutcome): string {
  * - crash mid-night -> activeDate and per-issue checkpoints let the next tick resume cleanly.
  */
 export async function tick(config: Config, date?: string, now = new Date()): Promise<TickResult> {
-  const logger = createRunLogger(config.runsDir, now);
   const schedule = readSchedule(config);
   const nowIso = now.toISOString();
+  const logDate = schedule.activeDate ?? date ?? nightDate(now);
+  // Every line written during this tick carries the tick's ISO time, so a call can be tied back
+  // to the heartbeat/tick that triggered it.
+  const logger = createRunLogger(config.runsDir, logDate).child({ tickAt: nowIso });
   const lockHeld = existsSync(lockPath(config));
   const dueAt = nextDueAt(schedule, now);
 
@@ -123,7 +126,7 @@ export async function tick(config: Config, date?: string, now = new Date()): Pro
   });
 
   try {
-    const outcome = await runNight(config, targetDate, now);
+    const outcome = await runNight(config, targetDate, now, logger);
     const finishedAt = new Date(Math.max(now.getTime(), Date.now())).toISOString();
     const completed: NightSchedule = {
       ...nextSchedule,

@@ -215,9 +215,9 @@ describe("quality gate", () => {
   it("returns NONE when the deadline passes without an analysis", async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ projectStatus: { status: "NONE", conditions: [] } }) });
     vi.stubGlobal("fetch", fetchMock);
-    const gate = await waitForGate(liveConfig(), { branch: "nightshift/x" }, { timeoutMs: 3, intervalMs: 2 });
+    const gate = await waitForGate(liveConfig(), { branch: "nightshift/x" }, { timeoutMs: 0, intervalMs: 2 });
     expect(gate.status).toBe("NONE");
-    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 

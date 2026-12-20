@@ -97,7 +97,7 @@ export function usage(): string {
     "  tsx src/cli.ts run     [--date YYYY-MM-DD] [--mock] [--json]",
     "  tsx src/cli.ts resume  [--date YYYY-MM-DD] [--mock] [--json]",
     "  tsx src/cli.ts tick    [--date YYYY-MM-DD] [--mock] [--json]     run tonight's shift if due",
-    "  tsx src/cli.ts shift   [--hours 6] [--poll-ms 60000] [--mock] [--json]",
+    "  tsx src/cli.ts shift   [--date YYYY-MM-DD] [--hours 6] [--poll-ms 60000] [--mock] [--json]",
     "  tsx src/cli.ts report  [--date YYYY-MM-DD] [--json]",
     "  tsx src/cli.ts status  [--date YYYY-MM-DD] [--json]",
     "  tsx src/cli.ts doctor  [--json]                  check setup without spending tokens",
@@ -110,7 +110,7 @@ export function usage(): string {
 }
 
 async function cmdPlan(config: Config, date: string, json: boolean, io: CliIo): Promise<void> {
-  const logger = createRunLogger(config.runsDir);
+  const logger = createRunLogger(config.runsDir, date);
   const plan = await planNight(config, logger, date);
   if (json) {
     io.out(`${JSON.stringify({ path: planPath(config, date), plan }, null, 2)}\n`);
@@ -138,7 +138,7 @@ async function cmdRun(config: Config, date: string, json: boolean, label: string
 async function cmdReport(config: Config, date: string, json: boolean, io: CliIo): Promise<void> {
   const plan = readJson<NightPlan>(planPath(config, date));
   if (!plan) throw new Error(`No plan for ${date} at ${planPath(config, date)}. Run 'plan' first.`);
-  const logger = createRunLogger(config.runsDir);
+  const logger = createRunLogger(config.runsDir, date);
   const report = await writeReport(config, logger, plan, loadAllResults(config, date));
   if (json) {
     io.out(`${JSON.stringify({ path: report.path, fixed: report.fixed, needsAttention: report.needsAttention }, null, 2)}\n`);
@@ -269,6 +269,7 @@ async function cmdDoctor(config: Config, json: boolean, io: CliIo): Promise<numb
 async function cmdShift(config: Config, args: CliArgs, io: CliIo): Promise<void> {
   const hours = args.hours ?? (args.durationMs !== undefined ? undefined : 6);
   const summary = await runShift(config, {
+    date: args.date ? resolveDate({ date: args.date }) : undefined,
     hours,
     durationMs: args.durationMs,
     pollMs: args.pollMs,
