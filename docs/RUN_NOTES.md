@@ -28,6 +28,21 @@ One entry per attempt: what we tried, what broke, what worked, what it cost. No 
 - **Cost:** ≈ $0.013 across the three tasks.
 - **Decision / next step:** Sonar project + token (user), then first real issue end to end.
 
+### 2026-12-20 23:00–2026-12-21 00:17 IST — Pre-run hardening and live two-commit validation
+- **Tried:** Before the 6-hour run: path denylist for `.github/**`, lockfiles, `package.json` and `sonar-project.properties`; Scout ranking with a per-rule cap (`floor(maxIssues/3)`) and preferred `S3776`/`S3358` picks, renames `S7726` last; worker pacing in `.env.worker` (12 issues / 12 PRs / one per 30 min, fork target `shreepalgoyal/tgen`); README disclosure of the org-level JavaScript default profile switch (`Sonar way core` → `Sonar way comprehensive`) and removal of the unverified "formerly named Sonar way" claim; live one-issue validation; then the two-commit characterization flow (`test: characterize … before the fix` commit, then `fix(sonar): …`).
+- **Broke / slowed us down:**
+  - `git add` with exclusion pathspecs failed on gitignored directories (`coverage`, `node_modules`), and `returnToBase` (`checkout -f`) silently discarded Tirion's valid refactor for issue `AaKUp_PWnoqXZKuEVsfq` (`no-change`). Fixed in `f9cd8f6` by staging only filtered pending paths; the failed diff is gone (honestly recorded as `no-change`).
+  - Issue `AaKUp_PWnoqXZKuEVsfk` (S3776) was fixed and pushed, then the coverage guard refused it: the refactor's new helper lines were uncovered (`uncharacterized`, no PR). Branch `nightshift/aakup-pwnoqxzkuevsfk` remains on the fork, unmerged. That failure is what motivated building characterization tests before refactors.
+  - `listIssues` sent `s: "severity"`; the API expects `s: "SEVERITY"` (400 otherwise). Fixed in `e410749`.
+  - `doctor` prints `FAIL env file no .env (shell environment only)` when env comes from the shell via `set -a; . ./.env`; harmless but noisy.
+- **Worked:**
+  - Live one-commit fix `AaKUp_PWnoqXZKuEVsfX` (S7740, `this` → `self`): draft PR #1 on the fork → PR gate OK → `sonar_after` clear → ready; PR CI green; nothing merged.
+  - Live two-commit fix `AaKUp_PWnoqXZKuEVsfj` (S3776, cognitive complexity 19 → 15): commit `2c89205` added 7 characterization tests in `test/test.js` that passed on the unchanged code; commit `d252b97` extracted `applyItemDefaults`. Draft PR #2 → PR gate OK (new-code coverage 100.0%) → `sonar_after` clear (S3776 count 0 on the PR) → marked ready; PR CI green; nothing merged.
+  - Mutation check on the fixed branch: skipping the `shape` default in `applyItemDefaults` made the characterization test `fills missing effect defaults while keeping supplied values` fail; the coverage guard reported all changed executable lines covered. The tests catch behavior changes in the changed function.
+  - Crew suite 137 → 156 tests across 16 files; ~91.8% statements / ~93.4% lines; crew CI green; crew Sonar gate OK, 0 open issues.
+- **Cost:** Not measured separately for the two live validation runs; the whole hackathon OpenRouter spend is still about $0.03 (check with the OpenRouter key endpoint in "Running totals").
+- **Decision / next step:** Steps 1–6 are done and validated on the fork. Do not add features before the run. The 6-hour run will execute on this Mac on a charger with sleep disabled (`caffeinate -dimsu`), after a fresh date/plan and clean fork; start by Mon 21 Dec 20:00 IST. Keep PR #1 and PR #2 open and unmerged.
+
 ### Running totals
 - OpenRouter spend: check `curl -s https://openrouter.ai/api/v1/key -H "Authorization: Bearer $OPENROUTER_API_KEY"` (limit / usage / remaining — never print the key).
 - Tirion commits on `main`: 3 of 5 (plus 4 scaffold/early commits by OpenCode).
