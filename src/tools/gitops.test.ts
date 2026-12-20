@@ -5,14 +5,19 @@ import { git, initGitRepo, mockConfig, tempDir } from "../test-utils.js";
 import {
   branchForIssue,
   commitAndPush,
+  commitCharacterization,
   DeniedFixPathError,
+  existingCharacterization,
   FIX_PATHSPECS,
   guardFixPaths,
   isDeniedFixPath,
   isExcludedFixPath,
+  isTestFixPath,
   markPullRequestReady,
   openPullRequest,
+  pendingFixPaths,
   prepareBranch,
+  resetWorktree,
   returnToBase,
   runCommand,
   runTests
@@ -130,6 +135,130 @@ describe("commitAndPush staging", () => {
     const files = await git(work, ["show", "--pretty=format:", "--name-only", "HEAD"]);
     expect(files.split("\n").filter(Boolean)).toEqual(["src-fix.ts"]);
     expect(await git(work, ["status", "--porcelain"])).toContain("MORNING_REPORT.md");
+  });
+});
+
+describe("characterization commits", () => {
+  it("classifies only executable test sources as test files", () => {
+    for (const path of [
+      "test/generator.test.js",
+      "tests/helpers.ts",
+      "src/__tests__/a.spec.tsx",
+      "src/a.test.ts",
+      "test/nested/case.mjs"
+    ]) {
+      expect(isTestFixPath(path), path).toBe(true);
+    }
+    for (const path of [
+      "src/tgen-generator.js",
+      "test/__snapshots__/a.snap",
+      "test/fixtures/data.json",
+      "README.md",
+      ".github/workflows/ci.yml"
+    ]) {
+      expect(isTestFixPath(path), path).toBe(false);
+    }
+  });
+
+  it("commits characterization tests as a separate first commit, then the fix", async () => {
+    const root = tempDir("nightshift-char-");
+    await initGitRepo(root);
+    const work = join(root, "work");
+    const config = mockConfig(work, {
+      mock: false,
+      github: { repo: "owner/repo", defaultBranch: "main" },
+      testCommand: "true"
+    });
+    const branch = (await prepareBranch(config, "AY:char")).branch;
+
+    mkdirSync(join(work, "test"), { recursive: true });
+    writeFileSync(join(work, "test", "characterization.test.js"), "test('locks current behavior', () => {});\n");
+    expect(await pendingFixPaths(config)).toEqual(["test/characterization.test.js"]);
+
+    const first = await commitCharacterization(config, "AY:char");
+    expect(first).toEqual({ committed: true, files: ["test/characterization.test.js"], sha: first.sha });
+    expect(first.sha).toMatch(/^[0-9a-f]+$/);
+    expect(await git(work, ["log", "-1", "--pretty=%s"])).toBe("test: characterize AY:char before the fix");
+    expect(await existingCharacterization(config, "AY:char")).toEqual(first);
+    expect(await existingCharacterization(config, "OTHER")).toBeNull();
+
+    // The fix happens as a second commit; both files reach the remote branch together.
+    await resetWorktree(config);
+    writeFileSync(join(work, "src-fix.ts"), "export const fixed = true;\n");
+    const state = await commitAndPush(config, branch, "AY:char");
+    expect(state).toMatchObject({ committed: true, pushed: true });
+    expect([...state.changedFiles].sort()).toEqual(["src-fix.ts", "test/characterization.test.js"]);
+    const subjects = (await git(work, ["log", "--format=%s", "main..HEAD"])).split("\n");
+    expect(subjects).toEqual(["fix(sonar): AY:char", "test: characterize AY:char before the fix"]);
+    const committed = (await git(work, ["show", "--name-only", "--format=", "HEAD"])).split("\n").filter(Boolean);
+    expect(committed).toEqual(["src-fix.ts"]);
+  });
+
+  it("refuses a characterization commit that touches production files", async () => {
+    const root = tempDir("nightshift-char-deny-");
+    await initGitRepo(root);
+    const work = join(root, "work");
+    const config = mockConfig(work, {
+      mock: false,
+      github: { repo: "owner/repo", defaultBranch: "main" },
+      testCommand: "true"
+    });
+    await prepareBranch(config, "AY:mixed");
+    mkdirSync(join(work, "test"), { recursive: true });
+    writeFileSync(join(work, "test", "characterization.test.js"), "test('x', () => {});\n");
+    writeFileSync(join(work, "src-fix.ts"), "export const fixed = true;\n");
+    await expect(commitCharacterization(config, "AY:mixed")).rejects.toThrow(/only change test files/);
+    expect(await git(work, ["rev-list", "--count", "main..HEAD"])).toBe("0");
+  });
+
+  it("never pushes a branch that only contains characterization tests", async () => {
+    const root = tempDir("nightshift-char-only-");
+    const { origin } = await initGitRepo(root);
+    const work = join(root, "work");
+    const config = mockConfig(work, {
+      mock: false,
+      github: { repo: "owner/repo", defaultBranch: "main" },
+      testCommand: "true"
+    });
+    const branch = (await prepareBranch(config, "AY:only-tests")).branch;
+    mkdirSync(join(work, "test"), { recursive: true });
+    writeFileSync(join(work, "test", "characterization.test.js"), "test('x', () => {});\n");
+    await commitCharacterization(config, "AY:only-tests");
+    expect(await commitAndPush(config, branch, "AY:only-tests")).toEqual({ committed: false, pushed: false, changedFiles: [] });
+    const remoteHeads = await runCommand("git", ["ls-remote", "--heads", origin, branch], { cwd: work });
+    expect(remoteHeads.stdout.trim()).toBe("");
+  });
+});
+
+describe("resetWorktree", () => {
+  it("discards uncommitted fix work but keeps crew artifacts and ignored files", async () => {
+    const root = tempDir("nightshift-reset-");
+    await initGitRepo(root);
+    const work = join(root, "work");
+    writeFileSync(join(work, ".gitignore"), "coverage/\n");
+    await git(work, ["add", ".gitignore"]);
+    await git(work, ["commit", "-q", "-m", "ignore coverage"]);
+    const config = mockConfig(work, {
+      mock: false,
+      github: { repo: "owner/repo", defaultBranch: "main" },
+      testCommand: "true"
+    });
+    await prepareBranch(config, "AY:reset");
+
+    writeFileSync(join(work, "README.md"), "changed tracked file\n");
+    writeFileSync(join(work, "partial-fix.ts"), "export const partial = true;\n");
+    mkdirSync(join(work, "coverage"), { recursive: true });
+    mkdirSync(join(work, "runs"), { recursive: true });
+    writeFileSync(join(work, "coverage", "lcov.info"), "SF:src/a.ts\n");
+    writeFileSync(join(work, "runs", "night.jsonl"), "{}\n");
+    writeFileSync(join(work, "MORNING_REPORT.md"), "# report\n");
+
+    await resetWorktree(config);
+    expect(readFileSync(join(work, "README.md"), "utf8")).toBe("# test repo\n");
+    expect(existsSync(join(work, "partial-fix.ts"))).toBe(false);
+    expect(existsSync(join(work, "coverage", "lcov.info"))).toBe(true);
+    expect(existsSync(join(work, "runs", "night.jsonl"))).toBe(true);
+    expect(existsSync(join(work, "MORNING_REPORT.md"))).toBe(true);
   });
 });
 

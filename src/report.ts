@@ -105,6 +105,9 @@ export function renderReport(
       out += `- [x] \`${result.issueKey}\` — ${result.rule} in \`${result.file}\`\n`;
       out += `  - Tests: passed · SonarQube quality gate: **${result.gateStatus}**\n`;
       out += `  - Reviewer: ${result.review || "approved"}\n`;
+      if (result.characterization?.files?.length) {
+        out += `  - Characterization tests (first commit): ${result.characterization.files.map((file) => `\`${file}\``).join(", ")}\n`;
+      }
       out += `  - Pull request: ${result.prUrl ?? "(see branch)"}\n`;
       if (result.tirion?.finalText) out += `  - Tirion said: "${result.tirion.finalText.replace(/\s+/g, " ").slice(0, 180)}"\n`;
     }
@@ -140,6 +143,7 @@ export function renderReport(
   out += `## Honest notes\n\n`;
   out += `- SonarQube rule messages that mention secrets, credentials, injection or similar risky patterns are never handed to an autonomous fixer; they need a human.\n`;
   out += `- The Reviewer agent must approve the diff before commit. A pull request is marked ready (or opened in branch mode) only when tests pass, the SonarQube quality gate is green, and the fixed rule is no longer reported.\n`;
+  out += `- For refactoring rules (complexity and nested ternaries), Tirion first adds characterization tests that pass on the unchanged code and commits them as a separate test commit, then writes the fix as the second commit.\n`;
   if (needsAttention.length > 0) {
     out += `- ${needsAttention.length} issue(s) did not clear verification tonight. Their branches and logs are above — nothing was merged or hidden.\n`;
   } else {

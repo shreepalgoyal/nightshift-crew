@@ -2,7 +2,7 @@ import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { tempDir } from "../test-utils.js";
-import { buildFixPrompt, runTirion, tirionChildEnv } from "./tirion.js";
+import { buildCharacterizePrompt, buildFixPrompt, runTirion, tirionChildEnv } from "./tirion.js";
 
 const FAKE_TIRION = `#!/usr/bin/env node
 const fs = require("node:fs");
@@ -46,6 +46,23 @@ function fakeTirion(): string {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+});
+
+describe("buildCharacterizePrompt", () => {
+  it("asks for passing test-only characterization tests on the unchanged code", () => {
+    const prompt = buildCharacterizePrompt({
+      key: "AY-2",
+      rule: "javascript:S3776",
+      message: "Refactor this function",
+      file: "src/a.js",
+      line: 20
+    });
+    expect(prompt).toContain("characterization tests");
+    expect(prompt).toContain("Only modify test files");
+    expect(prompt).toContain("Tests must pass on the current, unchanged code");
+    expect(prompt).toContain("Never modify .github/**");
+    expect(prompt).toContain("Do not commit, push, or open a pull request");
+  });
 });
 
 describe("buildFixPrompt", () => {

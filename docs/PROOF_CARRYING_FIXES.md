@@ -1,6 +1,6 @@
 # Proof-carrying fixes
 
-> Status: partially implemented. Built: draft-PR gate mode (`pullRequest=<PR number>`) with `sonar_after` rule re-query on that PR's analysis, plus the `branch=<name>` alternative. Not built yet: the characterization-test commit before the fix (contract items 1-3).
+> Status (21 Dec 2026): core proof-carrying flow built. `characterize` is an Omega tool step before `tirion_fix`: for `S3776`/`S3358` it asks Tirion for test-only characterization tests, runs the suite on the unchanged code, and commits them alone as `test: characterize <issue> before the fix` (refusing non-test files; reusing an existing commit on resume). The fix follows as `fix(sonar): <issue>`; the Reviewer sees the characterization test diff plus the pending fix diff; tests, coverage guard, draft-PR quality gate, and `sonar_after` all run before the PR is marked ready; the PR body and morning report record the characterization files. Not built from the wider spec below: explicit bug-mode test updates and `behavior_check`, per-issue `.omega/.../evidence/<issue>.json` and the `fixed`/`needs_human`/`refused` buckets and reason enum, configurable characterization attempts/timeout, and the fourth mock uncharacterizable issue.
 > Goal: make every overnight fix carry checkable evidence, so a judge (or a real team) can trust it without re-running the night.
 
 ## 1. The contract

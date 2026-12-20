@@ -108,6 +108,7 @@ describe("per-issue workflow tools", () => {
     expect(agents).toHaveLength(1);
     expect(tools.map((t) => t.name)).toEqual([
       "prepare_branch",
+      "characterize",
       "tirion_fix",
       "diff_pending",
       "commit_push",
@@ -116,9 +117,22 @@ describe("per-issue workflow tools", () => {
     ]);
     expect((workflow as unknown as { workflow: { id: string } }).workflow.id).toBe("nightshift-fix-issue");
     const run = (index: number) => tools[index]!.execute as unknown as ToolExec;
-    const [branch, fix, diff, commit, verifyTool] = [run(0), run(1), run(2), run(3), run(4)] as const;
+    const [branch, characterize, fix, diff, commit, verifyTool] = [
+      run(0),
+      run(1),
+      run(2),
+      run(3),
+      run(4),
+      run(5)
+    ] as const;
 
     expect(await branch!({ issueKey: "AY-1" })).toMatchObject({ ok: true, branch: "nightshift/ay-1", created: true });
+    expect(
+      await characterize!({ issueKey: "AY-1", rule: "typescript:S1854", message: "m", file: "src/a.ts", line: 1 })
+    ).toMatchObject({ attempted: false, committed: false, ok: true });
+    expect(
+      await characterize!({ issueKey: "AY-1", rule: "typescript:S3776", message: "m", file: "src/a.ts", line: 1 })
+    ).toMatchObject({ attempted: true, committed: true, ok: true, files: ["test/characterization.test.ts"] });
     const fixed = await fix!({ issueKey: "AY-1", rule: "typescript:S1", message: "m", file: "src/a.ts", line: 1 });
     expect(fixed).toMatchObject({ ok: true, exitCode: 0, outcome: "completed", sessionId: "mock-session-AY-1" });
     expect(String(fixed.finalText)).toContain("src/a.ts");
@@ -130,13 +144,19 @@ describe("per-issue workflow tools", () => {
       passed: false,
       gateStatus: "ERROR"
     });
+    expect(
+      await verifyTool!({ issueKey: "AY-1", branch: "nightshift/ay-1", committed: false, fixOk: true })
+    ).toMatchObject({ passed: false, gateStatus: "NOT_RUN", sonarAfter: "skipped", prNumber: null });
+    expect(
+      await verifyTool!({ issueKey: "AY-1", branch: "nightshift/ay-1", committed: "true", fixOk: "false" })
+    ).toMatchObject({ passed: false, gateStatus: "NOT_RUN" });
   });
 
   it("maps every publish outcome deterministically", async () => {
     const root = tempDir();
     const config = mockConfig(root);
     const { tools } = buildIssueWorkflow({ config, logger: createRunLogger(config.runsDir), date: "2026-12-19" });
-    const publish = tools[5]!.execute as unknown as ToolExec;
+    const publish = tools[6]!.execute as unknown as ToolExec;
 
     const cases: Array<[Record<string, unknown>, string]> = [
       [{ fixOk: false, fixExitCode: 1, fixOutcome: "failed" }, "tirion-failed"],
@@ -161,7 +181,7 @@ describe("per-issue workflow tools", () => {
     const root = tempDir();
     const config = mockConfig(root);
     const { tools } = buildIssueWorkflow({ config, logger: createRunLogger(config.runsDir), date: "2026-12-19" });
-    const publish = tools[5]!.execute as unknown as ToolExec;
+    const publish = tools[6]!.execute as unknown as ToolExec;
     const result = (await publish(publishInput({ issueKey: "pr-ready-1" }))) as unknown as IssueResult;
     expect(result.outcome).toBe("fixed");
     expect(result.prUrl).toBe("https://github.com/owner/repo/pull/7");
@@ -172,7 +192,7 @@ describe("per-issue workflow tools", () => {
     const root = tempDir();
     const config = mockConfig(root);
     const { tools } = buildIssueWorkflow({ config, logger: createRunLogger(config.runsDir), date: "2026-12-19" });
-    const publish = tools[5]!.execute as unknown as ToolExec;
+    const publish = tools[6]!.execute as unknown as ToolExec;
     const result = (await publish(
       publishInput({
         issueKey: "after-reported-1",
@@ -193,7 +213,7 @@ describe("per-issue workflow tools", () => {
     const base = mockConfig(root);
     const config = { ...base, sonar: { ...base.sonar, gateMode: "branch" as const } };
     const { tools } = buildIssueWorkflow({ config, logger: createRunLogger(config.runsDir), date: "2026-12-19" });
-    const publish = tools[5]!.execute as unknown as ToolExec;
+    const publish = tools[6]!.execute as unknown as ToolExec;
     const result = (await publish(publishInput({ issueKey: "branch-mode-1" }))) as unknown as IssueResult;
     expect(result.outcome).toBe("fixed");
     expect(result.note).toContain("Opened PR");
@@ -204,7 +224,7 @@ describe("per-issue workflow tools", () => {
     const root = tempDir();
     const config = mockConfig(root, { maxPrs: 1 });
     const { tools } = buildIssueWorkflow({ config, logger: createRunLogger(config.runsDir), date: "2026-12-19" });
-    const publish = tools[5]!.execute as unknown as ToolExec;
+    const publish = tools[6]!.execute as unknown as ToolExec;
     const first = (await publish(publishInput({ issueKey: "cap-1" }))) as unknown as Result;
     expect(first.outcome).toBe("fixed");
     const second = (await publish(publishInput({ issueKey: "cap-2" }))) as unknown as Result;
@@ -217,7 +237,7 @@ describe("per-issue workflow tools", () => {
     const root = tempDir();
     const liveConfig = mockConfig(root, { mock: false });
     const { tools } = buildIssueWorkflow({ config: liveConfig, logger: createRunLogger(liveConfig.runsDir), date: "2026-12-19" });
-    const publish = tools[5]!.execute as unknown as ToolExec;
+    const publish = tools[6]!.execute as unknown as ToolExec;
     for (const review of ["", "Looks okay?", "REJECT: touches auth", "Echo: whatever"]) {
       const result = (await publish(publishInput({ issueKey: `live-${review.length}`, review }))) as unknown as Result;
       expect(result.outcome).toBe("review-rejected");
@@ -256,6 +276,7 @@ describe("runIssue", () => {
     expect(saved.checkpoint.completedNodeIds).toEqual([
       "issue",
       "branch",
+      "characterize",
       "fix",
       "diff",
       "review",
@@ -274,6 +295,27 @@ describe("runIssue", () => {
     expect(second).toMatchObject({ status: "cached", resumedFrom: null });
     expect(second.result?.outcome).toBe("fixed");
     expect(readFileSync(logger.path, "utf8").match(/"kind":"issue.start"/g)).toHaveLength(1);
+  });
+
+  it("runs characterization before the fix for refactoring rules and records the test commit", async () => {
+    const root = tempDir();
+    const config = mockConfig(root);
+    const deps = { config, logger: createRunLogger(config.runsDir), date: "2026-12-19" };
+    const summary = await runIssue(deps, {
+      ...issue,
+      key: "mock-issue-refactor",
+      rule: "typescript:S3776",
+      file: "src/complex.ts"
+    });
+    expect(summary.status).toBe("succeeded");
+    expect(summary.result?.outcome).toBe("fixed");
+    expect(summary.result?.characterization).toEqual({
+      files: ["test/characterization.test.ts"],
+      note: ""
+    });
+    const log = readFileSync(deps.logger.path, "utf8");
+    expect(log).toContain('"kind":"characterization.commit"');
+    expect(log).toContain('"nodeId":"characterize"');
   });
 
   it("records gate failures without opening a pull request", async () => {

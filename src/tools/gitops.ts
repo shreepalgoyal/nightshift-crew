@@ -69,6 +69,19 @@ export function isExcludedFixPath(filePath: string): boolean {
   return EXCLUDED_FIX_FILES.has(normalized);
 }
 
+const TEST_SOURCE_EXTENSIONS = [".js", ".cjs", ".mjs", ".ts", ".tsx", ".jsx"];
+
+/** True only for executable test sources (never generated snapshots, images or fixtures). */
+export function isTestFixPath(filePath: string): boolean {
+  const normalized = filePath.replace(/\\/g, "/").replace(/^\.\//, "").trim();
+  if (!normalized) return false;
+  if (!TEST_SOURCE_EXTENSIONS.some((ext) => normalized.toLowerCase().endsWith(ext))) return false;
+  const parts = normalized.split("/");
+  const base = parts[parts.length - 1]!.toLowerCase();
+  if (parts.some((part) => part === "test" || part === "tests" || part === "__tests__" || part === "spec")) return true;
+  return /\.(test|spec)\.[^.]+$/i.test(base);
+}
+
 /**
  * Paths an autonomous fix may never touch. Workflow files in a same-repo PR branch run with the
  * repository's Actions secrets, and install scripts or lockfiles execute during verification, so
@@ -123,6 +136,12 @@ async function pendingPaths(config: Config): Promise<string[]> {
     }
   }
   return paths;
+}
+
+/** Pending working-tree paths that belong to a fix (crew artifacts and generated dirs excluded). */
+export async function pendingFixPaths(config: Config): Promise<string[]> {
+  if (config.mock) return [];
+  return (await pendingPaths(config)).filter((path) => !isExcludedFixPath(path));
 }
 
 /**
@@ -202,6 +221,82 @@ export interface CommitState {
   changedFiles: string[];
 }
 
+export interface CharacterizationCommit {
+  committed: boolean;
+  files: string[];
+  sha: string;
+}
+
+/** Find a characterization test commit already on this branch (idempotent across a crash/resume). */
+export async function existingCharacterization(
+  config: Config,
+  issueKey: string
+): Promise<CharacterizationCommit | null> {
+  if (config.mock) return null;
+  const subject = `test: characterize ${issueKey} before the fix`;
+  const log = await git(config, ["log", "--format=%h%x09%s", `${config.github.defaultBranch}..HEAD`]);
+  if (log.code !== 0) return null;
+  const line = log.stdout
+    .split("\n")
+    .map((entry) => entry.trim())
+    .find((entry) => entry.endsWith(`\t${subject}`));
+  if (!line) return null;
+  const sha = line.split("\t")[0]!;
+  const show = await git(config, ["show", "--name-only", "--format=", sha]);
+  const files = show.stdout
+    .split("\n")
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .filter(isTestFixPath);
+  return { committed: true, files, sha };
+}
+
+/**
+ * Commit test-only characterization work as its own commit before the fix. Refuses any pending
+ * non-test change so production code can never be hidden in the test commit.
+ */
+export async function commitCharacterization(
+  config: Config,
+  issueKey: string,
+  files?: string[]
+): Promise<CharacterizationCommit> {
+  if (config.mock) return { committed: true, files: ["test/characterization.test.ts"], sha: "mock" };
+  const pathGuard = await guardFixPaths(config);
+  if (!pathGuard.ok) throw new DeniedFixPathError(pathGuard.denied);
+  const pending = files ?? (await pendingFixPaths(config));
+  if (pending.length === 0) return { committed: false, files: [], sha: "" };
+  const nonTest = pending.filter((path) => !isTestFixPath(path));
+  if (nonTest.length > 0) {
+    throw new Error(`characterization may only change test files; touched ${nonTest.join(", ")}`);
+  }
+  const add = await git(config, ["add", "-A", "--", ...pending]);
+  if (add.code !== 0) throw new Error(`git add failed: ${add.stderr}`);
+  const commit = await git(config, ["commit", "-m", `test: characterize ${issueKey} before the fix`]);
+  if (commit.code !== 0 && !`${commit.stdout}\n${commit.stderr}`.includes("nothing to commit")) {
+    throw new Error(`git commit failed: ${commit.stderr}`);
+  }
+  const sha = await git(config, ["rev-parse", "--short", "HEAD"]);
+  return { committed: true, files: pending, sha: sha.stdout.trim() };
+}
+
+/** Untracked fix files (never ignored or crew artifacts) that a reset may remove. */
+async function untrackedFixPaths(config: Config): Promise<string[]> {
+  const listed = await git(config, ["ls-files", "--others", "--exclude-standard", "-z"]);
+  if (listed.code !== 0) return [];
+  return listed.stdout.split("\0").filter(Boolean).filter((path) => !isExcludedFixPath(path));
+}
+
+/**
+ * Discard uncommitted fix work on the current branch. Only untracked fix files are removed;
+ * ignored files and crew artifacts (runs, reports, coverage, node_modules) are never touched.
+ */
+export async function resetWorktree(config: Config): Promise<void> {
+  if (config.mock) return;
+  const untracked = await untrackedFixPaths(config);
+  await git(config, ["reset", "--hard", "HEAD"]);
+  if (untracked.length > 0) await git(config, ["clean", "-fd", "--", ...untracked]);
+}
+
 /**
  * Stage and commit any work on the current branch, then push it. Idempotent across a crash:
  * if the commit already exists ahead of the base branch it is detected and pushed again.
@@ -219,16 +314,12 @@ export async function commitAndPush(
   // Stage only the files that belong to a fix. Passing git the exclusion pathspecs directly
   // makes it complain about gitignored directories such as coverage/ and node_modules/, so the
   // filter lives here and git receives plain file paths.
-  const pending = (await pendingPaths(config)).filter((path) => !isExcludedFixPath(path));
+  const pending = await pendingFixPaths(config);
 
   if (pending.length > 0) {
     const add = await git(config, ["add", "-A", "--", ...pending]);
     if (add.code !== 0) throw new Error(`git add failed: ${add.stderr}`);
-    const commit = await git(config, [
-      "commit",
-      "-m",
-      `fix(sonar): ${issueKey}\n\nAutonomous Night Shift fix. Verified against the SonarQube quality gate.`
-    ]);
+    const commit = await git(config, ["commit", "-m", `fix(sonar): ${issueKey}`]);
     if (commit.code !== 0 && !`${commit.stdout}\n${commit.stderr}`.includes("nothing to commit")) {
       throw new Error(`git commit failed: ${commit.stderr}`);
     }
@@ -247,6 +338,10 @@ export async function commitAndPush(
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
+  // A branch that only carries characterization tests has no fix yet; never push or advertise it.
+  if (!changedFiles.some((file) => !isTestFixPath(file))) {
+    return { committed: false, pushed: false, changedFiles: [] };
+  }
 
   const push = await git(config, ["push", "-u", "origin", branch]);
   if (push.code !== 0) throw new Error(`git push failed: ${push.stderr}`);

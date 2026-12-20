@@ -76,6 +76,7 @@ const EXECUTABLE_EXTENSIONS = [".ts", ".tsx", ".js", ".mjs", ".cjs"];
 
 function isExecutableSource(file: string): boolean {
   if (file.includes(".test.")) return false;
+  if (/(^|\/)(test|tests|__tests__|spec)\//.test(file)) return false;
   if (file.endsWith("test-utils.ts")) return false;
   return EXECUTABLE_EXTENSIONS.some((ext) => file.endsWith(ext));
 }

@@ -100,6 +100,14 @@ describe("evaluateCoverageGuard", () => {
     expect(result.reason).toBe("no changed executable line to exercise (deletions or comments only)");
   });
 
+  it("skips new test files even when they are not named *.test.*", () => {
+    const lcov = lcovFor([{ file: "test/characterization.js", lines: [[1, 1], [2, 0]] }]);
+    const diff = diffFor("test/characterization.js", ["@@ -0,0 +1,2 @@"]);
+    const result = evaluateCoverageGuard({ lcov, diff });
+    expect(result.ok).toBe(true);
+    expect(result.checked).toEqual([]);
+  });
+
   it("skips test-utils and non-source files", () => {
     const lcov = lcovFor([{ file: "src/test-utils.ts", lines: [[1, 1]] }]);
     const diff = [

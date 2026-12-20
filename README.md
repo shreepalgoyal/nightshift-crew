@@ -23,7 +23,7 @@ The user is a maintainer of a small public repository who has a SonarQube backlo
 | [visions-of-shuyi ADR-0071](https://github.com/ibasho-corp/visions-of-shuyi/blob/main/docs/adr/0071-sonar-backlog-becomes-batched-github-issues.md) | "Its quality gate grades new code only, so what is already on `main` is never looked at" — 51 open findings, all code smells, turned into batched issues. |
 | [Sonar: how we cleared our backlog](https://www.sonarsource.com/blog/how-we-cleared-our-backlog-with-sonarqube-remediation-agent) | Sonar's own team: "Every engineering team has a backlog of known issues, and most have carried it for years"; 2,447 issues fixed across three core repositories, each verified with SonarQube analysis before the PR. "The hard part is proving the fix is right." |
 
-That last point is the design thesis here: a fix is only worth a maintainer's morning if it arrives with proof. Today a draft PR is opened and marked ready only after the Reviewer approves the diff, tests pass, the coverage guard confirms the tests exercise the changed lines, the SonarQube quality gate on that PR's analysis is green, and a `sonar_after` re-query confirms the fixed rule is no longer reported. The two-commit characterization-test flow — a test committed before the fix, then the fix — is specified in [`docs/PROOF_CARRYING_FIXES.md`](./docs/PROOF_CARRYING_FIXES.md) and not built yet.
+That last point is the design thesis here: a fix is only worth a maintainer's morning if it arrives with proof. A draft PR is opened and marked ready only after the Reviewer approves the diff, tests pass, the coverage guard confirms the tests exercise the changed lines, the SonarQube quality gate on that PR's analysis is green, and a `sonar_after` re-query confirms the fixed rule is no longer reported. For refactoring rules (`S3776` cognitive complexity, `S3358` nested ternaries) the crew first asks Tirion for characterization tests that pass on the unchanged code and commits them alone as `test: characterize <issue> before the fix`; Tirion's fix follows as the second commit, `fix(sonar): <issue>`, and both commits ship in the same PR. The Reviewer sees the characterization test diff and the pending fix diff, and the PR body and morning report name the test files from the first commit. The wider proof-carrying spec (per-issue evidence JSON, explicit bug-mode test updates) is in [`docs/PROOF_CARRYING_FIXES.md`](./docs/PROOF_CARRYING_FIXES.md), with what is and is not built noted at the top.
 
 ---
 
@@ -43,12 +43,12 @@ That last point is the design thesis here: a fix is only worth a maintainer's mo
                                                  │
                                                  ▼   one Omega AgentWorkflowRunner per issue
           ┌──────────────────────────── Omega workflow (checkpointed every step) ───────────────────────────┐
-          │ issue ─▶ prepare_branch ─▶ tirion_fix ─▶ diff_pending ─▶ Review (Omega LLM agent) ─▶ commit_push │
+          │ issue ─▶ prepare_branch ─▶ characterize ─▶ tirion_fix ─▶ diff_pending ─▶ Review ─▶ commit_push │
           │                                                                │ reject                            │
           │                                                                ▼                                   │
           │                                                publish (no PR) ◀──┘                               │
           │                                                                                                    │
-          │ commit_push ─▶ verify_issue (tests, coverage guard, draft PR gate, sonar_after) ─▶ publish          │
+          │ commit_push (fix commit) ─▶ verify_issue (tests, coverage guard, draft PR gate, sonar_after) ─▶ publish │
           │                         └─▶ draft PR marked ready only if review=APPROVE, tests pass, gate=OK      │
           └────────────────────────────────────────────────────────────────────────────────────────────────────┘
                                                  │
@@ -62,7 +62,7 @@ That last point is the design thesis here: a fix is only worth a maintainer's mo
 |---|---|---|
 | **Warden** | Owns the night: lock, shift loop, interval schedule, PR budget, and the final report. | `src/night.ts`, `src/tick.ts`, `src/shift.ts` |
 | **Scout** | Pulls open `BUG` / `CODE_SMELL` issues for the project, filters out anything security-flavoured, normalises file paths, and refreshes the nightly plan as new issues appear. | `src/tools/sonar.ts`, `planNight` |
-| **Fixer** | Hands one issue to Tirion's headless CLI (`tirion --prompt … --format result-json --prompt-permission-mode fail-on-ask`) and captures the structured result. | `src/tools/tirion.ts`, Omega tool step `tirion_fix` |
+| **Fixer** | Hands one issue to Tirion's headless CLI (`tirion --prompt … --format result-json --prompt-permission-mode fail-on-ask`) and captures the structured result. For refactoring rules (`S3776`, `S3358`) it first asks Tirion for test-only characterization tests that pass on the unchanged code, commits them as `test: characterize <issue> before the fix`, then asks for the fix commit. | `src/tools/tirion.ts`, Omega tool steps `characterize`, `tirion_fix` |
 | **Reviewer** | An **Omega agent** (its own model, no tools) that reads the issue and `git diff` and replies `APPROVE` or `REJECT: <reason>`. Anything else counts as a rejection. | Omega `agentStep`, `buildReviewer` |
 | **Verifier** | Runs the configured test command on the fix branch, applies the coverage guard, then in the default `pullRequest` gate mode opens a draft PR, polls the quality gate of that PR's analysis, and re-queries the fixed rule (`sonar_after`). In `branch` gate mode it polls the branch gate instead. | `runTests`, `waitForGate`, `countRuleIssues`, Omega tool step `verify_issue` |
 | **Scribe** | Marks the draft PR ready with `gh` once verification passes (or opens a PR in branch mode), records every result atomically, and renders `MORNING_REPORT.md` plus optional Slack/Discord notifications. | `src/tools/gitops.ts`, `src/report.ts` |
@@ -73,7 +73,7 @@ Every step of the per-issue workflow is an **Omega tool step** or **agent step**
 
 Omega's own docs say the quiet part out loud: *"nothing in the open-source packages runs schedules on a clock — cron, a systemd timer or your platform's scheduler calls these commands."* Something has to own the night, so the Warden is that clock. The split is deliberate:
 
-- **The unit of work is a workflow, not a single agent run.** Omega's durability table maps "a graph of fixed steps" to **workflow checkpoints**, which is exactly what each issue is (`prepare_branch → tirion_fix → diff → review → commit → verify → publish`). `omega durable-task` queues an *agent spec*, which cannot express that graph.
+- **The unit of work is a workflow, not a single agent run.** Omega's durability table maps "a graph of fixed steps" to **workflow checkpoints**, which is exactly what each issue is (`prepare_branch → characterize → tirion_fix → diff → review → commit → verify → publish`). `omega durable-task` queues an *agent spec*, which cannot express that graph.
 - **The budget is global, not per run.** `NIGHTSHIFT_MAX_PRS` and the PR budget have to hold across every issue in the night, and two shifts must never race on one working copy. A per-run queue worker cannot enforce either; the Warden's lock and budget can.
 - **The schedule file is the same shape as recipe 41.** `nightly.schedule.json` holds `scheduleId`, `taskId`, `intervalMs` and `lastRunAt`; a tick is due when `lastRunAt + intervalMs` has passed, and the epoch is the UTC night, so a repeated or late tick cannot start the same night twice.
 
@@ -125,7 +125,7 @@ The second run logs `issue.resume` with the superstep and `next: ["verify"]`, fi
 npm install
 cp .env.example .env      # fill in for live runs; the demo needs nothing
 npm run demo              # offline mock night → ./.demo (no model, git, GitHub or SonarQube calls)
-npm test                  # 135 unit/integration tests, includes the real kill-and-resume test
+npm test                  # 156 unit/integration tests, includes the real kill-and-resume test
 npm run test:coverage     # also writes coverage/lcov.info for SonarQube
 ```
 
@@ -191,7 +191,7 @@ The worker clone commits only code fixes: `runs/`, `.omega/`, `.demo/`, `MORNING
 ## What you wake up to
 
 - **`MORNING_REPORT.md`** — every fixed issue with its PR link, gate result, Reviewer verdict and Tirion's own summary; every issue that needs attention with the branch left behind; what is still queued; and a timeline built from the run log.
-- **`runs/<UTC day>.jsonl`** — one JSON object per event (`shift.start`, `tick.idle`, `tick.due`, `scout.plan`, `scout.refresh`, `issue.start`, `issue.resume`, `workflow.checkpointed`, `git.commit`, `tirion.fix.done`, `verify.done`, `issue.published`, `report.written`, `shift.stop`, …). Heartbeats from `shift` are timestamped proof the crew was alive unattended.
+- **`runs/<UTC day>.jsonl`** — one JSON object per event (`shift.start`, `tick.idle`, `tick.due`, `scout.plan`, `scout.refresh`, `issue.start`, `issue.resume`, `workflow.checkpointed`, `tirion.characterize.start`, `tirion.characterize.done`, `characterization.commit`, `characterization.rejected`, `git.commit`, `tirion.fix.done`, `verify.done`, `issue.published`, `report.written`, `shift.stop`, …). Heartbeats from `shift` are timestamped proof the crew was alive unattended.
 
 ### Safety rails (it is safe to leave alone)
 
@@ -201,6 +201,7 @@ The worker clone commits only code fixes: `runs/`, `.omega/`, `.demo/`, `MORNING
 - **A fork can never open PRs against its upstream parent.** Every `gh pr list/create/ready/edit` call passes `--repo` with the configured `GITHUB_REPO`, and live PR commands refuse to run when `GITHUB_REPO` is empty. In a fork, set `GITHUB_REPO` (and the `origin` remote) to your fork, e.g. `shreepalgoyal/tgen`, not the upstream owner/name.
 - **The coverage guard blocks dead tests, not every untested line.** After tests pass, the coverage guard intersects the branch diff with `coverage/lcov.info` and refuses (`uncharacterized`, with the offending `file:line` in the run log) any changed executable line that is instrumented with **zero hits**; a missing coverage report fails closed, while deletion-only or comment-only changes are not blocked. Lines that never appear in lcov at all are treated as non-executable and pass the deterministic guard, so SonarQube's new-code coverage condition (≥80%) is the backstop for those.
 - **Protected paths are refused before tests run.** A pending or committed diff that touches `.github/**`, any lockfile (`package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`, `bun.lockb`), any `package.json`, or `sonar-project.properties` is refused as `path-refused` before anything is committed or pushed. `verify_issue` checks the same denylist before running the test command or opening a draft PR, because a same-repo PR workflow can read Actions secrets and install scripts/lockfiles can execute code during verification. Covered by unit and integration tests.
+- **Two commits, tests first, for refactoring rules.** Before fixing `S3776` or `S3358`, Tirion adds characterization tests that must pass on the unchanged code; the crew commits them alone as `test: characterize <issue> before the fix` (refusing any non-test file), then commits the fix as `fix(sonar): <issue>`. The branch is pushed only after the fix commit exists, the Reviewer sees both the test diff and the pending fix, and the PR body and morning report list the characterization test files. A failed or empty characterization attempt is logged and leaves no files behind; the coverage guard still decides whether the fix is publishable. Mock mode simulates the test commit.
 - **Scout mixes the night's rules.** Safe issues from cognitive-complexity (`S3776`) and nested-ternary (`S3358`) rules are picked first because they are exactly what characterization tests protect; other rules fill the middle and rename-only `S7726` findings go last. No rule may take more than `floor(maxIssues / 3)` of a night (4 of 12), so the log is not a pile of renames.
 - **Tirion never sees crew secrets.** The child process environment strips `SONAR_TOKEN`, `GITHUB_TOKEN`, `GH_TOKEN`, chat webhooks, while keeping the model provider key it needs.
 - **No stuck runs.** Tirion exit code 75 (provider connection lost) is retried (`TIRION_RETRIES`, default 2); failed steps return shaped results rather than crashing the workflow; the Reviewer's agent errors fall back to a rejection.
@@ -215,6 +216,7 @@ src/
   cli.ts              commands: plan, run, resume, tick, shift, report, status, doctor, demo
   config.ts           env/.env config + live validation
   night.ts            Warden: lock, plan refresh, runNight orchestration
+  rules.ts            rule ranking helpers (preferred refactoring rules, renames last)
   tick.ts             durable interval schedule (nightly.schedule.json)
   shift.ts            long-running supervisor loop + signal handling + heartbeats
   workflow.ts         Omega workflow, Reviewer agent, checkpoint saver, per-issue tools
@@ -223,8 +225,9 @@ src/
   logger.ts           append-only JSONL run log
   tools/
     sonar.ts          SonarQube issue search, safety filter, quality gate polling
-    tirion.ts         headless Tirion runner (env filtering, result-json parsing, retry)
-    gitops.ts         branch, commit/push, tests, idempotent draft PR creation and mark-ready
+    tirion.ts         headless Tirion runner (env filtering, result-json parsing, retry, prompts)
+    gitops.ts         branch, characterization/fix commits, tests, PR creation and mark-ready
+    coverage.ts       coverage guard over lcov + branch diff
   *.test.ts           unit + integration tests (incl. plug.test.ts real SIGKILL resume)
 .github/workflows/ci.yml   typecheck + tests with coverage + SonarQube scan + gate check
 sonar-project.properties   SonarQube Cloud config (Sonar way gate, unchanged)
@@ -261,10 +264,10 @@ The `--mock` flag forces the offline mode (echo model, no git/network calls) reg
 
 ```bash
 npm run typecheck        # strict TypeScript, no errors
-npm run test:coverage    # 144 tests across 15 files; ~92% statements, ~93% lines
+npm run test:coverage    # 156 tests across 16 files; ~91.8% statements, ~93.4% lines
 ```
 
-The suite covers config validation (including region → host mapping and gate mode), the issue safety filter, SonarQube API parsing for both `branch` and `pullRequest` gate targets, `sonar_after` re-queries, draft-PR creation and mark-ready, Tirion process handling (parsing, timeout, retries, secret filtering), git operations against a real temporary repository with a bare remote (pathspec exclusions, idempotent commits and pushes, PR reuse via a fake `gh`), the nightly pacing and resume ledger, the live coverage guard (missing report, unreadable diff, uncovered changed lines, and the disabled path), schedule/tick/shift durability, report rendering and notifications, CLI commands, and the end-to-end **SIGKILL → restart → resume** scenario.
+The suite covers config validation (including region → host mapping and gate mode), the issue safety filter, SonarQube API parsing for both `branch` and `pullRequest` gate targets, `sonar_after` re-queries, draft-PR creation and mark-ready, Tirion process handling (parsing, timeout, retries, secret filtering), the live two-commit characterization flow against a real temporary repository and a fake Tirion binary (test commit first, resume reuse, non-test/empty/failed/failing-test/commit-failure rejections, reviewer diff), git operations against a real temporary repository with a bare remote (pathspec exclusions, protected paths, idempotent commits and pushes, PR reuse via a fake `gh`), the nightly pacing and resume ledger, the live coverage guard (missing report, unreadable diff, uncovered changed lines, and the disabled path), schedule/tick/shift durability, report rendering and notifications, CLI commands, and the end-to-end **SIGKILL → restart → resume** scenario.
 
 ---
 

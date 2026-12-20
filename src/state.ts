@@ -28,6 +28,10 @@ export interface IssueResult {
   prUrl: string | null;
   review: string;
   note: string;
+  characterization?: {
+    files: string[];
+    note: string;
+  };
   tirion: {
     ok: boolean;
     exitCode: number | null;

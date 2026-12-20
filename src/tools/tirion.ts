@@ -162,6 +162,34 @@ export async function runTirion(options: TirionRunOptions): Promise<TirionResult
   return result;
 }
 
+/** Build the prompt for the characterization-tests commit that precedes a refactor fix. */
+export function buildCharacterizePrompt(issue: {
+  key: string;
+  rule: string;
+  message: string;
+  file: string;
+  line: number;
+}): string {
+  const location = issue.line ? `${issue.file}:${issue.line}` : issue.file;
+  return [
+    `Before fixing this SonarQube issue, add characterization tests that lock in the current behavior of the affected code.`,
+    ``,
+    `Issue: ${issue.key}`,
+    `Rule: ${issue.rule}`,
+    `Location: ${location}`,
+    `Problem: ${issue.message}`,
+    ``,
+    `Requirements:`,
+    `- Only modify test files (for example test/**, tests/**, **/*.test.*, **/*.spec.*). Do not modify production source or configuration.`,
+    `- Use the repository's existing test framework and conventions; do not add dependencies.`,
+    `- Tests must pass on the current, unchanged code.`,
+    `- Cover the target function and its branches so the upcoming refactor is exercised by tests.`,
+    `- Never modify .github/**, lockfiles, package.json, or sonar-project.properties; the crew refuses any change that touches them.`,
+    `- Do not commit, push, or open a pull request. The Night Shift crew handles git.`,
+    `- Reply with a two-sentence summary of the tests you added.`
+  ].join("\n");
+}
+
 /** Build the prompt handed to Tirion for one SonarQube issue. */
 export function buildFixPrompt(issue: {
   key: string;
@@ -183,7 +211,7 @@ export function buildFixPrompt(issue: {
     `- Make the smallest change that resolves the issue.`,
     `- Do not refactor unrelated code, do not reformat whole files, and do not add dependencies.`,
     `- Never modify .github/**, lockfiles, package.json, or sonar-project.properties; the crew refuses any fix that touches them.`,
-    `- Keep the existing tests passing; add or update a test only if the behavior changed.`,
+    `- Keep the existing tests passing; tests added before the fix must keep passing, so preserve their expected behavior.`,
     `- Do not commit, push, or open a pull request. The Night Shift crew handles git.`,
     `- When you are done, reply with a two-sentence summary of what you changed.`
   ].join("\n");

@@ -34,18 +34,24 @@ import {
   type IssueResult
 } from "./state.js";
 import type { GateTarget, NightIssue } from "./tools/sonar.js";
-import { buildFixPrompt, runTirion } from "./tools/tirion.js";
+import { buildCharacterizePrompt, buildFixPrompt, runTirion } from "./tools/tirion.js";
 import {
   commitAndPush,
+  commitCharacterization,
   DeniedFixPathError,
+  existingCharacterization,
   guardFixPaths,
+  isTestFixPath,
   markPullRequestReady,
   openPullRequest,
+  pendingFixPaths,
   prepareBranch,
+  resetWorktree,
   returnToBase,
   runCommand,
   runTests
 } from "./tools/gitops.js";
+import { PREFERRED_RULE_IDS, ruleId } from "./rules.js";
 import { countRuleIssues, waitForGate } from "./tools/sonar.js";
 import { evaluateCoverageGuard } from "./tools/coverage.js";
 
@@ -187,6 +193,153 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
     }
   });
 
+  const characterizeTool = tool({
+    name: "characterize",
+    description:
+      "For refactoring rules (cognitive complexity and nested ternaries), ask Tirion to add characterization " +
+      "tests that pass on the unchanged code, then commit them as a separate test: commit before the fix.",
+    inputSchema: { issueKey: "string", rule: "string", message: "string", file: "string", line: "number" },
+    execute: async (input: { issueKey: string; rule: string; message: string; file: string; line: number }) => {
+      const id = ruleId(input.rule);
+      const base = {
+        attempted: false,
+        ok: true,
+        committed: false,
+        files: [] as string[],
+        sha: "",
+        reason: "",
+        finalText: "",
+        sessionId: "",
+        durationMs: 0
+      };
+      if (!PREFERRED_RULE_IDS.has(id)) {
+        return { ...base, reason: `rule ${id} does not need characterization tests` };
+      }
+      if (config.mock) {
+        await delay(config.stepDelayMs);
+        const result = {
+          ...base,
+          attempted: true,
+          committed: true,
+          files: ["test/characterization.test.ts"],
+          sha: "mock",
+          finalText: `mock: characterization tests for ${input.rule}`,
+          sessionId: `mock-session-${input.issueKey}`,
+          durationMs: config.stepDelayMs
+        };
+        logger.event("characterization.commit", { issueKey: input.issueKey, files: result.files, sha: result.sha });
+        return result;
+      }
+
+      // A crash after the test commit but before the checkpoint re-runs this step: reuse that commit.
+      await resetWorktree(config);
+      const existing = await existingCharacterization(config, input.issueKey);
+      if (existing) {
+        logger.event("characterization.resume", {
+          issueKey: input.issueKey,
+          files: existing.files,
+          sha: existing.sha
+        });
+        return {
+          ...base,
+          attempted: true,
+          ok: true,
+          committed: true,
+          files: existing.files,
+          sha: existing.sha,
+          reason: "reused existing characterization commit"
+        };
+      }
+
+      logger.event("tirion.characterize.start", { issueKey: input.issueKey, file: input.file, rule: input.rule });
+      const result = await runTirion({
+        bin: config.tirionBin,
+        prompt: buildCharacterizePrompt({
+          key: input.issueKey,
+          rule: input.rule,
+          message: input.message,
+          file: input.file,
+          line: input.line
+        }),
+        cwd: config.repoRoot,
+        timeoutMs: config.tirionTimeoutMs,
+        retries: config.tirionRetries,
+        onRetry: (attempt, failed) =>
+          logger.event("tirion.retry", {
+            issueKey: input.issueKey,
+            phase: "characterize",
+            attempt,
+            exitCode: failed.exitCode,
+            outcome: failed.outcome
+          })
+      });
+      const shaped = {
+        attempted: true,
+        ok: false,
+        committed: false,
+        files: [] as string[],
+        sha: "",
+        reason: "",
+        finalText: result.finalText.slice(0, 4_000),
+        sessionId: result.sessionId,
+        durationMs: result.durationMs
+      };
+      logger.event("tirion.characterize.done", {
+        issueKey: input.issueKey,
+        ok: result.ok,
+        exitCode: result.exitCode,
+        outcome: result.outcome,
+        durationMs: result.durationMs,
+        sessionId: result.sessionId
+      });
+      if (!result.ok) {
+        await resetWorktree(config);
+        return { ...shaped, reason: `Tirion exited ${result.exitCode ?? -1} (${result.outcome})` };
+      }
+
+      const pending = await pendingFixPaths(config);
+      const nonTest = pending.filter((path) => !isTestFixPath(path));
+      if (nonTest.length > 0) {
+        await resetWorktree(config);
+        const reason = `characterization touched non-test files: ${nonTest.join(", ")}`;
+        logger.event("characterization.rejected", { issueKey: input.issueKey, reason, nonTest });
+        return { ...shaped, reason };
+      }
+      if (pending.length === 0) {
+        await resetWorktree(config);
+        return { ...shaped, reason: "Tirion added no characterization tests" };
+      }
+
+      const tests = await runTests(config);
+      if (!tests.ok) {
+        await resetWorktree(config);
+        const reason = "characterization tests failed on the unchanged code";
+        logger.event("characterization.rejected", { issueKey: input.issueKey, reason, output: tests.output.slice(-500) });
+        return { ...shaped, reason };
+      }
+
+      try {
+        const commit = await commitCharacterization(config, input.issueKey, pending);
+        await resetWorktree(config);
+        if (!commit.committed) {
+          return { ...shaped, reason: "Tirion's characterization tests produced no commit" };
+        }
+        logger.event("characterization.commit", {
+          issueKey: input.issueKey,
+          files: commit.files,
+          sha: commit.sha,
+          sessionId: result.sessionId
+        });
+        return { ...shaped, ok: true, committed: true, files: commit.files, sha: commit.sha };
+      } catch (error) {
+        await resetWorktree(config);
+        const reason = String(error);
+        logger.event("characterization.rejected", { issueKey: input.issueKey, reason });
+        return { ...shaped, reason };
+      }
+    }
+  });
+
   const tirionFixTool = tool({
     name: "tirion_fix",
     description:
@@ -249,11 +402,35 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
     execute: async () => {
       if (config.mock) {
         await delay(Math.min(config.stepDelayMs, 150));
-        return { diff: "diff --git a/src/greet.ts b/src/greet.ts\n- const unused = 1;\n+ // removed unused variable" };
+        return {
+          diff: [
+            "diff --git a/test/characterization.test.ts b/test/characterization.test.ts",
+            "+ test('pins current behavior', () => { ... });",
+            "",
+            "diff --git a/src/greet.ts b/src/greet.ts",
+            "- const unused = 1;",
+            "+ // removed unused variable"
+          ].join("\n")
+        };
       }
       try {
-        const result = await runCommand("git", ["diff", "--no-color"], { cwd: config.repoRoot, timeoutMs: 30_000 });
-        return { diff: result.stdout.slice(0, 8_000) || "(no pending diff)" };
+        const pending = await runCommand("git", ["diff", "--no-color"], {
+          cwd: config.repoRoot,
+          timeoutMs: 30_000
+        });
+        const committed = await runCommand(
+          "git",
+          ["diff", "--no-color", `${config.github.defaultBranch}...HEAD`],
+          { cwd: config.repoRoot, timeoutMs: 30_000 }
+        );
+        const sections: string[] = [];
+        if (committed.stdout.trim()) {
+          sections.push(`Committed characterization tests (first commit):\n${committed.stdout.trim()}`);
+        }
+        if (pending.stdout.trim()) {
+          sections.push(`Pending fix diff:\n${pending.stdout.trim()}`);
+        }
+        return { diff: sections.join("\n\n").slice(0, 12_000) || "(no pending diff)" };
       } catch (error) {
         return { diff: `(diff unavailable: ${String(error)})` };
       }
@@ -288,9 +465,46 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
       "Run the project's test command on the branch, then verify with SonarQube Cloud. In pullRequest gate mode " +
       "it opens a draft pull request, waits for the quality gate of that PR's analysis and re-queries the fixed " +
       "rule (sonar_after); in branch mode it waits for the branch gate. All must pass before the PR is marked ready.",
-    inputSchema: { issueKey: "string", branch: "string", rule: "string", file: "string" },
-    execute: async ({ issueKey, branch, rule, file }: { issueKey: string; branch: string; rule: string; file: string }) => {
+    inputSchema: {
+      issueKey: "string",
+      branch: "string",
+      rule: "string",
+      file: "string",
+      committed: "boolean",
+      fixOk: "boolean"
+    },
+    execute: async ({
+      issueKey,
+      branch,
+      rule,
+      file,
+      committed,
+      fixOk
+    }: {
+      issueKey: string;
+      branch: string;
+      rule: string;
+      file: string;
+      committed?: boolean;
+      fixOk?: boolean;
+    }) => {
       logger.event("verify.start", { issueKey, branch, gateMode: config.sonar.gateMode });
+      const isFalse = (value: unknown): boolean => value === false || value === "false";
+      if (isFalse(committed) || isFalse(fixOk)) {
+        const result = {
+          passed: false,
+          testsOk: false,
+          gateStatus: "NOT_RUN",
+          prNumber: null,
+          prUrl: "",
+          sonarAfter: "skipped",
+          deniedPaths: [] as string[],
+          output: "no approved fix commit to verify"
+        };
+        logger.event("verify.skipped", { issueKey, reason: "no fix commit" });
+        logger.event("verify.done", { issueKey, ...result });
+        return result;
+      }
       if (config.mock) {
         await delay(config.stepDelayMs);
         const failing = issueKey === "mock-issue-3" || !branch;
@@ -476,6 +690,9 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           passed: false,
           testsOk,
           gateStatus: "ERROR",
+          prNumber: null,
+          prUrl: "",
+          sonarAfter: "skipped",
           deniedPaths: [] as string[],
           output: `verification error: ${String(error)}`
         };
@@ -512,7 +729,9 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
       prUrl: "string",
       sonarAfter: "string",
       deniedPaths: ["string"],
-      commitDeniedPaths: ["string"]
+      commitDeniedPaths: ["string"],
+      characterizationFiles: ["string"],
+      characterizationNote: "string"
     },
     execute: async (input: {
       issueKey: string;
@@ -537,6 +756,8 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
       sonarAfter: string;
       deniedPaths?: string[];
       commitDeniedPaths?: string[];
+      characterizationFiles?: string[];
+      characterizationNote?: string;
     }): Promise<JsonValue> => {
       const rawReview = String(input.review ?? "").trim();
       // Fail closed: only an explicit APPROVE from the Reviewer allows commit/PR.
@@ -555,6 +776,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
       const deniedPaths = [
         ...new Set([...(input.commitDeniedPaths ?? []), ...(input.deniedPaths ?? [])].map(String).filter(Boolean))
       ];
+      const characterizationFiles = [...new Set((input.characterizationFiles ?? []).map(String).filter(Boolean))];
 
       if (!input.fixOk) {
         outcome = "tirion-failed";
@@ -600,6 +822,9 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           `**Reviewer:** ${review}`,
           "",
           "### Verification",
+          ...(characterizationFiles.length > 0
+            ? [`- Characterization tests (first commit): ${characterizationFiles.map((f) => `\`${f}\``).join(", ")}`]
+            : []),
           `- Tests: passed`,
           `- SonarQube quality gate: ${input.gateStatus}`,
           `- Rule re-check after the fix (sonar_after): ${input.sonarAfter}`,
@@ -643,6 +868,10 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
         prUrl,
         review,
         note,
+        characterization: {
+          files: characterizationFiles,
+          note: input.characterizationNote ?? ""
+        },
         tirion: {
           ok: input.fixOk,
           exitCode: input.fixExitCode,
@@ -680,6 +909,16 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
         arguments: { issueKey: "{{input.key}}" },
         failOnError: false
       }),
+      toolStep("characterize", characterizeTool, {
+        arguments: {
+          issueKey: "{{input.key}}",
+          rule: "{{input.rule}}",
+          message: "{{input.message}}",
+          file: "{{input.file}}",
+          line: "{{input.line}}"
+        },
+        failOnError: false
+      }),
       toolStep("fix", tirionFixTool, {
         arguments: {
           issueKey: "{{input.key}}",
@@ -696,7 +935,8 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           "Review one autonomous fix.\n" +
           "Issue {{input.key}} ({{input.rule}}): {{input.message}}\n" +
           "File: {{input.file}}\n" +
-          "Diff:\n{{nodes.diff.content.diff}}\n\n" +
+          "Diff (any committed characterization tests first, then the pending fix):\n{{nodes.diff.content.diff}}\n\n" +
+          "Reject if the fix weakens or deletes characterization tests or changes behavior for a code smell. " +
           "Reply with one line: APPROVE or REJECT: <short reason>.",
         retry: { maxAttempts: 2, backoffMs: 2_000 },
         // Fail closed: a Reviewer that cannot answer must never approve a diff.
@@ -713,7 +953,9 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           issueKey: "{{input.key}}",
           branch: "{{nodes.branch.content.branch}}",
           rule: "{{input.rule}}",
-          file: "{{input.file}}"
+          file: "{{input.file}}",
+          committed: "{{nodes.commit.content.committed}}",
+          fixOk: "{{nodes.fix.content.ok}}"
         },
         failOnError: false
       }),
@@ -740,7 +982,9 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           prUrl: "{{nodes.verify.content.prUrl}}",
           sonarAfter: "{{nodes.verify.content.sonarAfter}}",
           deniedPaths: "{{nodes.verify.content.deniedPaths}}",
-          commitDeniedPaths: "{{nodes.commit.content.deniedPaths}}"
+          commitDeniedPaths: "{{nodes.commit.content.deniedPaths}}",
+          characterizationFiles: "{{nodes.characterize.content.files}}",
+          characterizationNote: "{{nodes.characterize.content.reason}}"
         },
         failOnError: false
       }),
@@ -751,7 +995,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
   return {
     workflow,
     agents: [reviewer.spec],
-    tools: [prepareBranchTool, tirionFixTool, diffTool, commitTool, verifyTool, publishTool]
+    tools: [prepareBranchTool, characterizeTool, tirionFixTool, diffTool, commitTool, verifyTool, publishTool]
   };
 }
 

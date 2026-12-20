@@ -88,7 +88,7 @@ describe("pull-the-plug recovery", () => {
 
       const resumes = events.filter((event) => event.kind === "issue.resume" && event.issueKey === "mock-issue-1");
       expect(resumes).toHaveLength(1);
-      expect(resumes[0]!.superstep).toBe(5);
+      expect(resumes[0]!.superstep).toBe(6);
 
       const starts = events.filter((event) => event.kind === "issue.start" && event.issueKey === "mock-issue-1");
       expect(starts).toHaveLength(1);
@@ -104,7 +104,7 @@ describe("pull-the-plug recovery", () => {
       const report = readFileSync(join(root, "MORNING_REPORT.md"), "utf8");
       expect(report).toContain("| Fixed with a PR ready | 2 |");
       expect(report).toContain("| Needs your attention | 1 |");
-      expect(report).toContain("RESUME mock-issue-1 from superstep 5");
+      expect(report).toContain("RESUME mock-issue-1 from superstep 6");
     },
     30_000
   );
