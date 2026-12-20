@@ -259,17 +259,32 @@ The `--mock` flag forces the offline mode (echo model, no git/network calls) reg
 
 ```bash
 npm run typecheck        # strict TypeScript, no errors
-npm run test:coverage    # 135 tests across 15 files; ~92% statements, ~93% lines
+npm run test:coverage    # 137 tests across 15 files; ~92% statements, ~93% lines
 ```
 
 The suite covers config validation (including region → host mapping and gate mode), the issue safety filter, SonarQube API parsing for both `branch` and `pullRequest` gate targets, `sonar_after` re-queries, draft-PR creation and mark-ready, Tirion process handling (parsing, timeout, retries, secret filtering), git operations against a real temporary repository with a bare remote (pathspec exclusions, idempotent commits and pushes, PR reuse via a fake `gh`), the nightly pacing and resume ledger, the live coverage guard (missing report, unreadable diff, uncovered changed lines, and the disabled path), schedule/tick/shift durability, report rendering and notifications, CLI commands, and the end-to-end **SIGKILL → restart → resume** scenario.
 
 ---
 
+## Live SonarQube projects
+
+| SonarQube Cloud project | Repository | What it is |
+|---|---|---|
+| [`shreepalgoyal_nightshift-crew`](https://sonarqube.us/project/overview?id=shreepalgoyal_nightshift-crew) | [`shreepalgoyal/nightshift-crew`](https://github.com/shreepalgoyal/nightshift-crew) (`main`) | This crew repository. |
+| [`shreepalgoyal_tgen`](https://sonarqube.us/project/overview?id=shreepalgoyal_tgen) | [`shreepalgoyal/tgen`](https://github.com/shreepalgoyal/tgen) (`master`) | Target fork of the MIT-licensed [`schalkt/tgen`](https://github.com/schalkt/tgen). The fork keeps the upstream `LICENSE` and credit and only adds c8 coverage, a CI workflow, and Sonar settings; the generator source is unchanged. `demo/**` is excluded from analysis. |
+
+Neither project edited the **Sonar way** quality gate or the new-code definition (`previous_version`). The fork analyzes `src/` with the built-in **Sonar way comprehensive** profile (the profile formerly named *Sonar way*, also used by the upstream `schalkt_tgen` project); no profile rules were edited.
+
+---
+
 ## Real run log
 
 <!-- LIVE_RESULTS_START -->
-_Live shift results (run log in `runs/`, links to real SonarQube issues fixed, PRs opened, and quality gate status) are added here after the overnight run._
+**Evidence as of 20 Dec 2026 (before the overnight run):**
+
+- **Crew repo (`0c991e1`)** — CI run [`50659813427`](https://github.com/shreepalgoyal/nightshift-crew/actions/runs/50659813427) passed. SonarQube gate **OK**, **0 open issues**, overall coverage 89.8%, new-code coverage 86.6%. The six findings from the first `main` analysis were fixed in manual headless Tirion sessions recorded in `runs/manual-tirion-2026-12-20.json` (commits `fe810ff`, `0c991e1`); the autonomous crew intentionally refuses security issues, so those fixes were invoked manually.
+- **Target fork (`d35a01f`, `master`)** — CI run [`50661446211`](https://github.com/shreepalgoyal/tgen/actions/runs/50661446211) passed. SonarQube gate **OK**, **212 open code smells** in `src/` (all 212 accepted by `isSafeToFix`; 190 on lines covered locally by `coverage/lcov.info`), coverage 81.3%, overall branch name in SonarQube is `master`.
+- The ≥6-hour unattended run and its pull-the-plug resume test are added below after they happen.
 <!-- LIVE_RESULTS_END -->
 
 ---
@@ -278,7 +293,7 @@ _Live shift results (run log in `runs/`, links to real SonarQube issues fixed, P
 
 Per the hackathon rules, here is every AI tool used to build this project and how:
 
-- **Tirion (Sonar)** — the primary coding agent. _This section is updated with the concrete commits and fixes Tirion made while building and running the crew._
+- **Tirion (Sonar)** — the primary coding agent. Manual headless Tirion sessions fixed the six findings reported on this repo's first `main` analysis (commits `fe810ff` and `0c991e1`; session logs in `runs/manual-tirion-2026-12-20.json` and `runs/manual-tirion-2026-12-20-followup.json`). _Autonomous fixes made by the crew during the overnight run are added here with their commits and run log._
 - **Omega (Future AGI)** — the agent runtime the crew's nightly work runs on.
 - **OpenCode (with DeepSeek V4 Flash)** — used during the hackathon as a scaffolding and documentation assistant to draft the initial project skeleton, tests and this README before Tirion took over building on the repository.
 - **SonarQube Cloud** — static analysis and the quality gate on `main` and every fix branch.
