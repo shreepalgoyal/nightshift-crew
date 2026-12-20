@@ -59,7 +59,12 @@ export const FIX_PATHSPECS = [
 
 /** Branch name for one SonarQube issue. Deterministic so a re-run reuses the same branch. */
 export function branchForIssue(issueKey: string): string {
-  const slug = issueKey.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(-60).toLowerCase();
+  const slug = issueKey
+    .replace(/[^a-zA-Z0-9]+/g, "-")
+    .replace(/^-+/, "")
+    .replace(/-+$/, "")
+    .slice(-60)
+    .toLowerCase();
   return `nightshift/${slug || "issue"}`;
 }
 

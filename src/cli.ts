@@ -356,5 +356,10 @@ export async function runCli(rawArgs: string[], io: CliIo = consoleIo): Promise<
 
 const isDirectRun = process.argv[1] ? import.meta.url === pathToFileURL(process.argv[1]).href : false;
 if (isDirectRun) {
-  runCli(argv.slice(2)).then((code) => exit(code));
+  void runCli(argv.slice(2))
+    .then((code) => exit(code))
+    .catch((error) => {
+      process.stderr.write(`nightshift: ${error instanceof Error ? error.message : String(error)}\n`);
+      exit(1);
+    });
 }

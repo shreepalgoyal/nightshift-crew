@@ -78,6 +78,12 @@ export const DEFAULT_MODEL = "echo";
 export const DEFAULT_INTERVAL_MS = 15 * 60_000;
 export const DEFAULT_POLL_MS = 60_000;
 
+function trimTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (end > 0 && url[end - 1] === "/") end -= 1;
+  return url.slice(0, end);
+}
+
 export function loadConfig(overrides: Partial<Config> = {}): Config {
   const repoRoot = resolve(overrides.repoRoot ?? env("NIGHTSHIFT_REPO_ROOT", process.cwd()));
   const mock = overrides.mock ?? bool("NIGHTSHIFT_MOCK", false);
@@ -99,7 +105,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     stepDelayMs: num("NIGHTSHIFT_STEP_DELAY_MS", 0),
     mock,
     sonar: {
-      hostUrl: env("SONAR_HOST_URL", regionHost).replace(/\/+$/, ""),
+      hostUrl: trimTrailingSlashes(env("SONAR_HOST_URL", regionHost)),
       region,
       gateMode,
       token: env("SONAR_TOKEN"),
