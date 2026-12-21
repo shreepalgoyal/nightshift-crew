@@ -322,7 +322,10 @@ export function loadDashboardData(runsDir: string, dates?: string[]): DashboardN
       }
     }
   }
-  const wanted = dates && dates.length > 0 ? [...new Set(dates)].sort() : [...discovered].sort();
+  const wanted =
+    dates && dates.length > 0
+      ? [...new Set(dates)].sort((a, b) => a.localeCompare(b))
+      : [...discovered].sort((a, b) => a.localeCompare(b));
   return wanted.map((date) => {
     const dir = join(runsDir, date);
     const plan = readJsonSafe<NightPlan>(join(dir, "plan.json"));
@@ -661,8 +664,14 @@ function nextStepFor(outcome: string): string {
   return NEXT_STEP[outcome] ?? "Inspect the branch and the raw run log for this issue.";
 }
 
+function trimTrailingSlashes(url: string): string {
+  let trimmed = url;
+  while (trimmed.endsWith("/")) trimmed = trimmed.slice(0, -1);
+  return trimmed;
+}
+
 export function buildNightModel(data: DashboardNightData, options: DashboardOptions = {}): NightModel {
-  const repoUrl = (options.repoUrl ?? DEFAULT_REPO_URL).replace(/\/+$/, "");
+  const repoUrl = trimTrailingSlashes(options.repoUrl ?? DEFAULT_REPO_URL);
   const events = data.events;
   const results = orderResults(data.results, data.plan);
   const resultsByKey = new Map(results.map((result) => [result.issueKey, result]));
@@ -922,7 +931,7 @@ export function buildNightModel(data: DashboardNightData, options: DashboardOpti
 }
 
 export function buildDashboardModel(data: DashboardNightData[], options: DashboardOptions = {}): DashboardModel {
-  const repoUrl = (options.repoUrl ?? DEFAULT_REPO_URL).replace(/\/+$/, "");
+  const repoUrl = trimTrailingSlashes(options.repoUrl ?? DEFAULT_REPO_URL);
   const nights = [...data].sort((a, b) => a.date.localeCompare(b.date)).map((night) => buildNightModel(night, { repoUrl }));
   if (nights.length === 0) throw new Error("No night artifacts found to build a dashboard from");
   const dates = new Set(nights.map((night) => night.date));
