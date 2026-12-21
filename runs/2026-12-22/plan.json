@@ -1,0 +1,94 @@
+{
+  "date": "2026-12-22",
+  "createdAt": "2026-12-21T06:01:24.302Z",
+  "baseBranch": "master",
+  "scanned": 48,
+  "issues": [
+    {
+      "key": "AaKUp_PWnoqXZKuEVsfq",
+      "rule": "javascript:S3776",
+      "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+      "file": "src/tgen-generator.js",
+      "line": 1487,
+      "severity": "CRITICAL",
+      "type": "CODE_SMELL",
+      "status": "done",
+      "attempts": 1,
+      "result": {
+        "issueKey": "AaKUp_PWnoqXZKuEVsfq",
+        "rule": "javascript:S3776",
+        "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+        "file": "src/tgen-generator.js",
+        "outcome": "fixed",
+        "branch": "nightshift/aakup-pwnoqxzkuevsfq",
+        "changedFiles": [
+          "src/tgen-generator.js",
+          "test/test.js"
+        ],
+        "testsOk": true,
+        "gateStatus": "OK",
+        "prUrl": "https://github.com/shreepalgoyal/tgen/pull/11",
+        "review": "APPROVE — Extracts two helper functions from renderItem, preserving behavior, reducing Cognitive Complexity; tests added, none deleted, no forbidden files touched.",
+        "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/11",
+        "characterization": {
+          "files": [
+            "test/test.js"
+          ],
+          "note": ""
+        },
+        "tirion": {
+          "ok": true,
+          "exitCode": 0,
+          "outcome": "completed",
+          "sessionId": "sess_52bcdf79b4aad971",
+          "durationMs": 32278,
+          "finalText": "I extracted the seed-propagation logic into a local `applyItemSeed` helper and the effect-dispatch/skip logic into a `runItemEffect` helper in `src/tgen-generator.js`, lowering `renderItem`'s Cognitive Complexity below the 15 limit without changing its behavior. All 40 tests pass."
+        },
+        "at": "2026-12-21T06:06:45.501Z"
+      }
+    },
+    {
+      "key": "AaKUp_PWnoqXZKuEVsfd",
+      "rule": "javascript:S3358",
+      "message": "Extract this nested ternary operation into an independent statement.",
+      "file": "src/tgen-generator.js",
+      "line": 678,
+      "severity": "MAJOR",
+      "type": "CODE_SMELL",
+      "status": "done",
+      "attempts": 2,
+      "result": {
+        "issueKey": "AaKUp_PWnoqXZKuEVsfd",
+        "rule": "javascript:S3358",
+        "message": "Extract this nested ternary operation into an independent statement.",
+        "file": "src/tgen-generator.js",
+        "outcome": "fixed",
+        "branch": "nightshift/aakup-pwnoqxzkuevsfd",
+        "changedFiles": [
+          "src/tgen-generator.js",
+          "test/easing.test.js"
+        ],
+        "testsOk": true,
+        "gateStatus": "OK",
+        "prUrl": "https://github.com/shreepalgoyal/tgen/pull/12",
+        "review": "APPROVE: Extracts nested ternary into early-return ifs, preserving behavior exactly; adds characterization tests.",
+        "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/12",
+        "characterization": {
+          "files": [
+            "test/easing.test.js"
+          ],
+          "note": ""
+        },
+        "tirion": {
+          "ok": true,
+          "exitCode": 0,
+          "outcome": "completed",
+          "sessionId": "sess_fb793ed6a0d5499f",
+          "durationMs": 20583,
+          "finalText": "Replaced the nested ternary in `InOutExpo` (`src/tgen-generator.js:674`) with early-return checks for `x === 0` and `x === 1`, leaving the remaining `x < 0.5` ternary intact and behavior unchanged. Ran `npm test`: all 33 tests passed."
+        },
+        "at": "2026-12-21T06:09:21.385Z"
+      }
+    }
+  ]
+}

@@ -1,0 +1,813 @@
+{
+  "savedAt": "2026-12-21T06:06:45.545Z",
+  "workflowRunId": "workflow_run_000334f0-3f4e-45ec-9295-2d0af15a4051",
+  "checkpoint": {
+    "id": "workflow_checkpoint_07e1c0e7-fbc4-481d-9d3d-8843ab79da79",
+    "phase": "finished",
+    "superstep": 9,
+    "createdAt": "2026-12-21T06:06:45.545Z",
+    "completedNodeIds": [
+      "issue",
+      "branch",
+      "characterize",
+      "fix",
+      "diff",
+      "review",
+      "commit",
+      "verify",
+      "publish",
+      "result"
+    ],
+    "scheduledNodeIds": [
+      "issue",
+      "branch",
+      "characterize",
+      "fix",
+      "diff",
+      "review",
+      "commit",
+      "verify",
+      "publish",
+      "result"
+    ],
+    "matchedEdgeIds": [
+      "issue-branch",
+      "branch-characterize",
+      "characterize-fix",
+      "fix-diff",
+      "diff-review",
+      "review-commit",
+      "commit-verify",
+      "verify-publish",
+      "publish-result"
+    ],
+    "nextNodeIds": [],
+    "state": {
+      "input": {
+        "key": "AaKUp_PWnoqXZKuEVsfq",
+        "rule": "javascript:S3776",
+        "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+        "file": "src/tgen-generator.js",
+        "line": 1487,
+        "severity": "CRITICAL",
+        "type": "CODE_SMELL"
+      },
+      "nodes": {
+        "issue": {
+          "key": "AaKUp_PWnoqXZKuEVsfq",
+          "rule": "javascript:S3776",
+          "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+          "file": "src/tgen-generator.js",
+          "line": 1487,
+          "severity": "CRITICAL",
+          "type": "CODE_SMELL"
+        },
+        "branch": {
+          "id": "tool_call_62f81ddd-a8ff-407c-bc3f-ca9dd55b2c87",
+          "name": "prepare_branch",
+          "ok": true,
+          "content": {
+            "ok": true,
+            "branch": "nightshift/aakup-pwnoqxzkuevsfq",
+            "created": true,
+            "error": ""
+          },
+          "metadata": {
+            "durationMs": 42
+          }
+        },
+        "characterize": {
+          "id": "tool_call_6ccc5704-541e-4e31-af21-507f097918f0",
+          "name": "characterize",
+          "ok": true,
+          "content": {
+            "attempted": true,
+            "ok": true,
+            "committed": true,
+            "files": [
+              "test/test.js"
+            ],
+            "sha": "4153a19",
+            "reason": "",
+            "finalText": "Added 12 characterization tests to `test/test.js` under a new `renderItem` suite covering empty items, missing/null params, null layer IDs (including `copy`), seed propagation, random/array effect resolution, layer reload/clear behavior, generator-method effects, `skip`, undefined-effect warnings, and before/after effect events. All 40 tests pass against the unchanged source using the repository's existing Mocha and `node:assert` setup.",
+            "sessionId": "sess_82b45a8ade73af2d",
+            "durationMs": 208454
+          },
+          "metadata": {
+            "durationMs": 209245
+          }
+        },
+        "fix": {
+          "id": "tool_call_a4b241df-84f3-427c-a86d-e2cc58ddbc51",
+          "name": "tirion_fix",
+          "ok": true,
+          "content": {
+            "ok": true,
+            "exitCode": 0,
+            "outcome": "completed",
+            "finalText": "I extracted the seed-propagation logic into a local `applyItemSeed` helper and the effect-dispatch/skip logic into a `runItemEffect` helper in `src/tgen-generator.js`, lowering `renderItem`'s Cognitive Complexity below the 15 limit without changing its behavior. All 40 tests pass.",
+            "sessionId": "sess_52bcdf79b4aad971",
+            "durationMs": 32278,
+            "attempts": 1
+          },
+          "metadata": {
+            "durationMs": 32279
+          }
+        },
+        "diff": {
+          "id": "tool_call_ef74c46c-1527-487d-a32e-9ea9390d3985",
+          "name": "diff_pending",
+          "ok": true,
+          "content": {
+            "diff": "Files changed (fix + tests): src/tgen-generator.js, test/test.js\n\nPending fix diff:\ndiff --git a/src/tgen-generator.js b/src/tgen-generator.js\nindex 14b6a8b..07b8e88 100644\n--- a/src/tgen-generator.js\n+++ b/src/tgen-generator.js\n@@ -1484,6 +1484,31 @@ module.exports = function (tgen) {\n       return this;\n     };\n \n+    const applyItemSeed = function (config, effect, values) {\n+      if (\n+        config.seed !== undefined &&\n+        config.seed !== null &&\n+        self.defaults[effect] &&\n+        self.defaults[effect].seed !== undefined\n+      ) {\n+        if (values.seed === undefined || values.seed === null) {\n+          values.seed = config.seed;\n+        }\n+      }\n+    };\n+\n+    const runItemEffect = function (config, index, effect, values, layerId) {\n+      if (!values.skip) {\n+        if (generator[effect] != undefined) {\n+          generator[effect](values);\n+        } else if (self.effects[effect] != undefined) {\n+          config.items[index][2] = generator.doEffect(effect, values, layerId);\n+        } else {\n+          console.warn(\"undefined effect: \" + effect);\n+        }\n+      }\n+    };\n+\n     generator.renderItem = function (index, currentId, config, name) {\n       if (!config.items[index]) {\n         return;\n@@ -1500,16 +1525,7 @@ module.exports = function (tgen) {\n         layerId = effect === \"copy\" ? currentId + 1 : currentId;\n       }\n \n-      if (\n-        config.seed !== undefined &&\n-        config.seed !== null &&\n-        self.defaults[effect] &&\n-        self.defaults[effect].seed !== undefined\n-      ) {\n-        if (values.seed === undefined || values.seed === null) {\n-          values.seed = config.seed;\n-        }\n-      }\n+      applyItemSeed(config, effect, values);\n \n       if (effect == \"random\") {\n         effect = generator.randProperty(generator.defaults);\n@@ -1537,15 +1553,7 @@ module.exports = function (tgen) {\n         params: values,\n       });\n \n-      if (!values.skip) {\n-        if (generator[effect] != undefined) {\n-          generator[effect](values);\n-        } else if (self.effects[effect] != undefined) {\n-          config.items[index][2] = generator.doEffect(effect, values, layerId);\n-        } else {\n-          console.warn(\"undefined effect: \" + effect);\n-        }\n-      }\n+      runItemEffect(config, index, effect, values, layerId);\n \n       generator.layers[layerId] = generator.texture.export();\n\nCommitted characterization tests (first commit):\ndiff --git a/test/test.js b/test/test.js\nindex 608f6e8..65c78e7 100644\n--- a/test/test.js\n+++ b/test/test.js\n@@ -983,4 +983,323 @@ describe(\"tgen\", function () {\n     assert.strictEqual(pixel6[3], 255);\n   });\n \n+  describe(\"renderItem\", function () {\n+    it(\"renders nothing for an empty item list\", function () {\n+      const generator = tgen.init(8, 8);\n+      const events = [];\n+\n+      const result = generator.render({ items: [] }, function (name) {\n+        events.push(name);\n+      });\n+\n+      assert.strictEqual(result, generator);\n+      assert.strictEqual(generator.layers.length, 0);\n+      assert.deepStrictEqual(generator.params().items, []);\n+      assert.deepStrictEqual(events, [\"before-render\", \"after-render\"]);\n+    });\n+\n+    it(\"defaults missing and null item params to an empty object\", function () {\n+      const items = [[0, \"fill\"], [0, \"fill\", null]];\n+\n+      items.forEach(function (item) {\n+        const generator = tgen.init(8, 8);\n+\n+        generator.render({ items: [item] });\n+\n+        const stored = generator.config.items[0][2];\n+        assert.ok(stored && typeof stored === \"object\");\n+        assert.strictEqual(stored.rgba.length, 4);\n+        assert.strictEqual(generator.layers.length, 1);\n+        assert.strictEqual(generator.params().items[0][1], \"fill\");\n+        assert.strictEqual(generator.texture.data.length, 8 * 8 * 4);\n+      });\n+    });\n+\n+    it(\"uses currentId when layerId is null for non-copy effects\", function () {\n+      const generator = tgen.init(8, 8);\n+\n+      generator.render({\n+        items: [\n+          [0, \"fill\", { rgba: [10, 20, 30, 255] }],\n+          [null, \"fill\", { rgba: [40, 50, 60, 255] }],\n+        ],\n+      });\n+\n+      assert.strictEqual(generator.layers.length, 1);\n+      assert.strictEqual(generator.layers[1], undefined);\n+      assert.strictEqual(generator.params().items[1][0], 0);\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [40, 50, 60, 255]\n+      );\n+    });\n+\n+    it(\"uses the next layer id when layerId is null for copy\", function () {\n+      const generator = tgen.init(8, 8);\n+\n+      generator.render({\n+        items: [\n+          [0, \"fill\", { rgba: [10, 20, 30, 255] }],\n+          [null, \"copy\", { layer: 0 }],\n+        ],\n+      });\n+\n+      assert.strictEqual(generator.layers.length, 2);\n+      assert.deepStrictEqual(\n+        Array.from(generator.layers[1].slice(0, 4)),\n+        [10, 20, 30, 255]\n+      );\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [10, 20, 30, 255]\n+      );\n+      assert.strictEqual(generator.params().items[1][0], 1);\n+    });\n+\n+    it(\"propagates config.seed only to effects whose defaults define seed\", function () {\n+      const nullSeed = tgen.init(8, 8);\n+      nullSeed.render({\n+        seed: 55,\n+        items: [[0, \"clouds\", { seed: null, roughness: 2 }]],\n+      });\n+      assert.strictEqual(nullSeed.params().items[0][2].seed, 55);\n+\n+      const missingSeed = tgen.init(8, 8);\n+      missingSeed.render({\n+        seed: 55,\n+        items: [[0, \"clouds\"]],\n+      });\n+      assert.strictEqual(missingSeed.params().items[0][2].seed, 55);\n+\n+      const explicitSeed = tgen.init(8, 8);\n+      explicitSeed.render({\n+        seed: 55,\n+        items: [[0, \"clouds\", { seed: 999 }]],\n+      });\n+      assert.strictEqual(explicitSeed.params().items[0][2].seed, 999);\n+\n+      const noSeedDefault = tgen.init(8, 8);\n+      noSeedDefault.render({\n+        seed: 55,\n+        items: [[0, \"copy\", { layer: 0 }]],\n+      });\n+      const copyParams = noSeedDefault.params().items[0][2];\n+      assert.ok(copyParams && !(\"seed\" in copyParams));\n+\n+      [undefined, null].forEach(function (seed) {\n+        const generator = tgen.init(8, 8);\n+\n+        generator.render({\n+          seed: seed,\n+          items: [[0, \"fill\", { seed: 42, rgba: [1, 2, 3, 255] }]],\n+        });\n+\n+        assert.strictEqual(generator.params().items[0][2].seed, 42);\n+      });\n+    });\n+\n+    it(\"resolves a random effect through randProperty\", function () {\n+      const generator = tgen.init(8, 8);\n+      const original = generator.randProperty;\n+      let randomCalls = 0;\n+\n+      generator.randProperty = function (current, obj) {\n+        if (arguments.length === 1) {\n+          randomCalls++;\n+          return \"fill\";\n+        }\n+\n+        return original.call(generator, current, obj);\n+      };\n+\n+      generator.render({\n+        items: [[0, \"random\", { rgba: [12, 34, 56, 255] }]],\n+      });\n+\n+      assert.strictEqual(randomCalls, 1);\n+      assert.strictEqual(generator.layers.length, 1);\n+      assert.strictEqual(generator.params().items[0][1], \"fill\");\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [12, 34, 56, 255]\n+      );\n+    });\n+\n+    it(\"resolves an array effect through randItemSeed\", function () {\n+      const generator = tgen.init(8, 8);\n+\n+      generator.render({\n+        items: [[0, [\"fill\", \"fill\"], { rgba: [1, 2, 3, 255] }]],\n+      });\n+\n+      assert.strictEqual(generator.layers.length, 1);\n+      assert.strictEqual(generator.params().items[0][1], \"fill\");\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [1, 2, 3, 255]\n+      );\n+    });\n+\n+    it(\"reloads an existing layer and clears for a missing layer\", function () {\n+      const switchBack = tgen.init(8, 8);\n+      switchBack.render({\n+        items: [\n+          [0, \"fill\", { rgba: [255, 0, 0, 255] }],\n+          [1, \"fill\", { rgba: [0, 0, 255, 255] }],\n+          [0, \"invert\", { channels: [1, 1, 1, 0] }],\n+        ],\n+      });\n+\n+      assert.deepStrictEqual(\n+        Array.from(switchBack.texture.get(0, 0)),\n+        [0, 255, 255, 255]\n+      );\n+      assert.deepStrictEqual(\n+        Array.from(switchBack.layers[0].slice(0, 4)),\n+        [0, 255, 255, 255]\n+      );\n+      assert.deepStrictEqual(\n+        Array.from(switchBack.layers[1].slice(0, 4)),\n+        [0, 0, 255, 255]\n+      );\n+\n+      const missing = tgen.init(8, 8);\n+      missing.render({\n+        items: [\n+          [0, \"fill\", { rgba: [255, 0, 0, 255] }],\n+          [2, \"fill\", { rgba: [0, 255, 0, 255], skip: true }],\n+        ],\n+      });\n+\n+      assert.strictEqual(missing.layers.length, 3);\n+      assert.strictEqual(missing.layers[1], undefined);\n+      assert.deepStrictEqual(\n+        Array.from(missing.layers[2].slice(0, 4)),\n+        [0, 0, 0, 255]\n+      );\n+      assert.deepStrictEqual(\n+        Array.from(missing.texture.get(0, 0)),\n+        [0, 0, 0, 255]\n+      );\n+      assert.strictEqual(missing.params().items.length, 1);\n+    });\n+\n+    it(\"calls generator methods as effects without storing them\", function () {\n+      const generator = tgen.init(8, 8);\n+      const received = [];\n+\n+      generator.customEffect = function (values) {\n+        received.push(values);\n+      };\n+\n+      generator.render({ items: [[0, \"customEffect\", { foo: 1 }]] });\n+\n+      assert.strictEqual(received.length, 1);\n+      assert.strictEqual(received[0], generator.config.items[0][2]);\n+      assert.strictEqual(received[0].foo, 1);\n+      assert.strictEqual(generator.layers.length, 1);\n+      assert.deepStrictEqual(generator.params().items, []);\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [0, 0, 0, 255]\n+      );\n+    });\n+\n+    it(\"skips effects when params.skip is true\", function () {\n+      const generator = tgen.init(8, 8);\n+      let called = 0;\n+\n+      generator.customEffect = function () {\n+        called++;\n+      };\n+\n+      generator.render({ items: [[0, \"customEffect\", { skip: true }]] });\n+\n+      assert.strictEqual(called, 0);\n+      assert.strictEqual(generator.layers.length, 1);\n+      assert.deepStrictEqual(generator.params().items, []);\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [0, 0, 0, 255]\n+      );\n+    });\n+\n+    it(\"warns and continues for an undefined effect\", function () {\n+      const generator = tgen.init(8, 8);\n+      const warnings = [];\n+      const originalWarn = console.warn;\n+\n+      console.warn = function (message) {\n+        warnings.push(message);\n+      };\n+\n+      try {\n+        generator.render({\n+          seed: 55,\n+          items: [[0, \"does-not-exist\", {}]],\n+        });\n+      } finally {\n+        console.warn = originalWarn;\n+      }\n+\n+      assert.deepStrictEqual(warnings, [\"undefined effect: does-not-exist\"]);\n+      assert.strictEqual(generator.layers.length, 1);\n+      assert.deepStrictEqual(generator.params().items, []);\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [0, 0, 0, 255]\n+      );\n+    });\n+\n+    it(\"emits before and after effect events around each item\", function () {\n+      const generator = tgen.init(8, 8);\n+      const events = [];\n+\n+      generator.render(\n+        {\n+          seed: 55,\n+          items: [\n+            [0, \"fill\", { rgba: [10, 20, 30, 255] }],\n+            [0, \"invert\", { channels: [1, 1, 1, 0] }],\n+          ],\n+        },\n+        function (eventName, data) {\n+          if (eventName === \"before-effect\" || eventName === \"after-effect\") {\n+            events.push({\n+              eventName: eventName,\n+              layerId: data.layerId,\n+              itemIndex: data.itemIndex,\n+              effect: data.effect,\n+              params: data.params,\n+              hasLayer: \"layer\" in data,\n+            });\n+          }\n+        }\n+      );\n+\n+      assert.strictEqual(events.length, 4);\n+      assert.deepStrictEqual(\n+        events.map(function (event) {\n+          return [\n+            event.eventName,\n+            event.layerId,\n+            event.itemIndex,\n+            event.effect,\n+            event.hasLayer,\n+          ];\n+        }),\n+        [\n+          [\"before-effect\", 0, 0, undefined, true],\n+          [\"after-effect\", 0, 0, undefined, true],\n+          [\"before-effect\", 0, 1, undefined, true],\n+          [\"after-effect\", 0, 1, undefined, true],\n+        ]\n+      );\n+      assert.strictEqual(events[0].params.seed, 55);\n+      assert.strictEqual(events[1].params.seed, 55);\n+      assert.strictEqual(events[1].params.rgba[0], 10);\n+      assert.strictEqual(events[3].params.channels[0], 1);\n+    });\n+  });\n+\n });"
+          },
+          "metadata": {
+            "durationMs": 30
+          }
+        },
+        "review": {
+          "id": "run_9f643ebb-d1db-4b68-a83a-d1bf733ee9d1",
+          "agentId": "reviewer",
+          "sessionId": "session_a61b9386-3edb-4f18-aae0-678e4c1b2561",
+          "traceId": "trace_f3ed07a4-867b-41d9-b6e0-6dec24505a1f",
+          "content": "APPROVE — Extracts two helper functions from renderItem, preserving behavior, reducing Cognitive Complexity; tests added, none deleted, no forbidden files touched.",
+          "toolResults": [],
+          "learningItems": 0,
+          "memoriesWritten": 0
+        },
+        "commit": {
+          "id": "tool_call_4991d563-256d-403d-b1fd-6be9f7cb5dec",
+          "name": "commit_push",
+          "ok": true,
+          "content": {
+            "committed": true,
+            "pushed": true,
+            "changedFiles": [
+              "src/tgen-generator.js",
+              "test/test.js"
+            ],
+            "deniedPaths": [],
+            "error": ""
+          },
+          "metadata": {
+            "durationMs": 2653
+          }
+        },
+        "verify": {
+          "id": "tool_call_f23d7e64-3094-4ee4-a761-0f7ad0f42581",
+          "name": "verify_issue",
+          "ok": true,
+          "content": {
+            "passed": true,
+            "testsOk": true,
+            "gateStatus": "OK",
+            "prNumber": 11,
+            "prUrl": "https://github.com/shreepalgoyal/tgen/pull/11",
+            "sonarAfter": "clear",
+            "deniedPaths": [],
+            "output": "tests passed; gate OK; rule no longer reported"
+          },
+          "metadata": {
+            "durationMs": 70607
+          }
+        },
+        "publish": {
+          "id": "tool_call_24bc7d41-b50f-4327-a2de-1857918b9178",
+          "name": "publish_issue",
+          "ok": true,
+          "content": {
+            "issueKey": "AaKUp_PWnoqXZKuEVsfq",
+            "rule": "javascript:S3776",
+            "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+            "file": "src/tgen-generator.js",
+            "outcome": "fixed",
+            "branch": "nightshift/aakup-pwnoqxzkuevsfq",
+            "changedFiles": [
+              "src/tgen-generator.js",
+              "test/test.js"
+            ],
+            "testsOk": true,
+            "gateStatus": "OK",
+            "prUrl": "https://github.com/shreepalgoyal/tgen/pull/11",
+            "review": "APPROVE — Extracts two helper functions from renderItem, preserving behavior, reducing Cognitive Complexity; tests added, none deleted, no forbidden files touched.",
+            "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/11",
+            "characterization": {
+              "files": [
+                "test/test.js"
+              ],
+              "note": ""
+            },
+            "tirion": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": "completed",
+              "sessionId": "sess_52bcdf79b4aad971",
+              "durationMs": 32278,
+              "finalText": "I extracted the seed-propagation logic into a local `applyItemSeed` helper and the effect-dispatch/skip logic into a `runItemEffect` helper in `src/tgen-generator.js`, lowering `renderItem`'s Cognitive Complexity below the 15 limit without changing its behavior. All 40 tests pass."
+            },
+            "at": "2026-12-21T06:06:45.501Z"
+          },
+          "metadata": {
+            "durationMs": 4187
+          }
+        },
+        "result": {
+          "issueKey": "AaKUp_PWnoqXZKuEVsfq",
+          "rule": "javascript:S3776",
+          "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+          "file": "src/tgen-generator.js",
+          "outcome": "fixed",
+          "branch": "nightshift/aakup-pwnoqxzkuevsfq",
+          "changedFiles": [
+            "src/tgen-generator.js",
+            "test/test.js"
+          ],
+          "testsOk": true,
+          "gateStatus": "OK",
+          "prUrl": "https://github.com/shreepalgoyal/tgen/pull/11",
+          "review": "APPROVE — Extracts two helper functions from renderItem, preserving behavior, reducing Cognitive Complexity; tests added, none deleted, no forbidden files touched.",
+          "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/11",
+          "characterization": {
+            "files": [
+              "test/test.js"
+            ],
+            "note": ""
+          },
+          "tirion": {
+            "ok": true,
+            "exitCode": 0,
+            "outcome": "completed",
+            "sessionId": "sess_52bcdf79b4aad971",
+            "durationMs": 32278,
+            "finalText": "I extracted the seed-propagation logic into a local `applyItemSeed` helper and the effect-dispatch/skip logic into a `runItemEffect` helper in `src/tgen-generator.js`, lowering `renderItem`'s Cognitive Complexity below the 15 limit without changing its behavior. All 40 tests pass."
+          },
+          "at": "2026-12-21T06:06:45.501Z"
+        }
+      },
+      "steps": [
+        {
+          "nodeId": "issue",
+          "kind": "input",
+          "status": "succeeded",
+          "superstep": 0,
+          "startedAt": "2026-12-21T06:01:24.322Z",
+          "endedAt": "2026-12-21T06:01:24.324Z",
+          "input": {
+            "key": "AaKUp_PWnoqXZKuEVsfq",
+            "rule": "javascript:S3776",
+            "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+            "file": "src/tgen-generator.js",
+            "line": 1487,
+            "severity": "CRITICAL",
+            "type": "CODE_SMELL"
+          },
+          "output": {
+            "key": "AaKUp_PWnoqXZKuEVsfq",
+            "rule": "javascript:S3776",
+            "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+            "file": "src/tgen-generator.js",
+            "line": 1487,
+            "severity": "CRITICAL",
+            "type": "CODE_SMELL"
+          }
+        },
+        {
+          "nodeId": "branch",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 1,
+          "startedAt": "2026-12-21T06:01:24.326Z",
+          "endedAt": "2026-12-21T06:01:24.370Z",
+          "input": {
+            "key": "AaKUp_PWnoqXZKuEVsfq",
+            "rule": "javascript:S3776",
+            "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+            "file": "src/tgen-generator.js",
+            "line": 1487,
+            "severity": "CRITICAL",
+            "type": "CODE_SMELL"
+          },
+          "output": {
+            "id": "tool_call_62f81ddd-a8ff-407c-bc3f-ca9dd55b2c87",
+            "name": "prepare_branch",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "nightshift/aakup-pwnoqxzkuevsfq",
+              "created": true,
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 42
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_62f81ddd-a8ff-407c-bc3f-ca9dd55b2c87",
+            "name": "prepare_branch",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "nightshift/aakup-pwnoqxzkuevsfq",
+              "created": true,
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 42
+            }
+          }
+        },
+        {
+          "nodeId": "characterize",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 2,
+          "startedAt": "2026-12-21T06:01:24.371Z",
+          "endedAt": "2026-12-21T06:04:53.616Z",
+          "input": {
+            "id": "tool_call_62f81ddd-a8ff-407c-bc3f-ca9dd55b2c87",
+            "name": "prepare_branch",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "nightshift/aakup-pwnoqxzkuevsfq",
+              "created": true,
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 42
+            }
+          },
+          "output": {
+            "id": "tool_call_6ccc5704-541e-4e31-af21-507f097918f0",
+            "name": "characterize",
+            "ok": true,
+            "content": {
+              "attempted": true,
+              "ok": true,
+              "committed": true,
+              "files": [
+                "test/test.js"
+              ],
+              "sha": "4153a19",
+              "reason": "",
+              "finalText": "Added 12 characterization tests to `test/test.js` under a new `renderItem` suite covering empty items, missing/null params, null layer IDs (including `copy`), seed propagation, random/array effect resolution, layer reload/clear behavior, generator-method effects, `skip`, undefined-effect warnings, and before/after effect events. All 40 tests pass against the unchanged source using the repository's existing Mocha and `node:assert` setup.",
+              "sessionId": "sess_82b45a8ade73af2d",
+              "durationMs": 208454
+            },
+            "metadata": {
+              "durationMs": 209245
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_6ccc5704-541e-4e31-af21-507f097918f0",
+            "name": "characterize",
+            "ok": true,
+            "content": {
+              "attempted": true,
+              "ok": true,
+              "committed": true,
+              "files": [
+                "test/test.js"
+              ],
+              "sha": "4153a19",
+              "reason": "",
+              "finalText": "Added 12 characterization tests to `test/test.js` under a new `renderItem` suite covering empty items, missing/null params, null layer IDs (including `copy`), seed propagation, random/array effect resolution, layer reload/clear behavior, generator-method effects, `skip`, undefined-effect warnings, and before/after effect events. All 40 tests pass against the unchanged source using the repository's existing Mocha and `node:assert` setup.",
+              "sessionId": "sess_82b45a8ade73af2d",
+              "durationMs": 208454
+            },
+            "metadata": {
+              "durationMs": 209245
+            }
+          }
+        },
+        {
+          "nodeId": "fix",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 3,
+          "startedAt": "2026-12-21T06:04:53.617Z",
+          "endedAt": "2026-12-21T06:05:25.896Z",
+          "input": {
+            "id": "tool_call_6ccc5704-541e-4e31-af21-507f097918f0",
+            "name": "characterize",
+            "ok": true,
+            "content": {
+              "attempted": true,
+              "ok": true,
+              "committed": true,
+              "files": [
+                "test/test.js"
+              ],
+              "sha": "4153a19",
+              "reason": "",
+              "finalText": "Added 12 characterization tests to `test/test.js` under a new `renderItem` suite covering empty items, missing/null params, null layer IDs (including `copy`), seed propagation, random/array effect resolution, layer reload/clear behavior, generator-method effects, `skip`, undefined-effect warnings, and before/after effect events. All 40 tests pass against the unchanged source using the repository's existing Mocha and `node:assert` setup.",
+              "sessionId": "sess_82b45a8ade73af2d",
+              "durationMs": 208454
+            },
+            "metadata": {
+              "durationMs": 209245
+            }
+          },
+          "output": {
+            "id": "tool_call_a4b241df-84f3-427c-a86d-e2cc58ddbc51",
+            "name": "tirion_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": "completed",
+              "finalText": "I extracted the seed-propagation logic into a local `applyItemSeed` helper and the effect-dispatch/skip logic into a `runItemEffect` helper in `src/tgen-generator.js`, lowering `renderItem`'s Cognitive Complexity below the 15 limit without changing its behavior. All 40 tests pass.",
+              "sessionId": "sess_52bcdf79b4aad971",
+              "durationMs": 32278,
+              "attempts": 1
+            },
+            "metadata": {
+              "durationMs": 32279
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_a4b241df-84f3-427c-a86d-e2cc58ddbc51",
+            "name": "tirion_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": "completed",
+              "finalText": "I extracted the seed-propagation logic into a local `applyItemSeed` helper and the effect-dispatch/skip logic into a `runItemEffect` helper in `src/tgen-generator.js`, lowering `renderItem`'s Cognitive Complexity below the 15 limit without changing its behavior. All 40 tests pass.",
+              "sessionId": "sess_52bcdf79b4aad971",
+              "durationMs": 32278,
+              "attempts": 1
+            },
+            "metadata": {
+              "durationMs": 32279
+            }
+          }
+        },
+        {
+          "nodeId": "diff",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 4,
+          "startedAt": "2026-12-21T06:05:25.897Z",
+          "endedAt": "2026-12-21T06:05:25.927Z",
+          "input": {
+            "id": "tool_call_a4b241df-84f3-427c-a86d-e2cc58ddbc51",
+            "name": "tirion_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": "completed",
+              "finalText": "I extracted the seed-propagation logic into a local `applyItemSeed` helper and the effect-dispatch/skip logic into a `runItemEffect` helper in `src/tgen-generator.js`, lowering `renderItem`'s Cognitive Complexity below the 15 limit without changing its behavior. All 40 tests pass.",
+              "sessionId": "sess_52bcdf79b4aad971",
+              "durationMs": 32278,
+              "attempts": 1
+            },
+            "metadata": {
+              "durationMs": 32279
+            }
+          },
+          "output": {
+            "id": "tool_call_ef74c46c-1527-487d-a32e-9ea9390d3985",
+            "name": "diff_pending",
+            "ok": true,
+            "content": {
+              "diff": "Files changed (fix + tests): src/tgen-generator.js, test/test.js\n\nPending fix diff:\ndiff --git a/src/tgen-generator.js b/src/tgen-generator.js\nindex 14b6a8b..07b8e88 100644\n--- a/src/tgen-generator.js\n+++ b/src/tgen-generator.js\n@@ -1484,6 +1484,31 @@ module.exports = function (tgen) {\n       return this;\n     };\n \n+    const applyItemSeed = function (config, effect, values) {\n+      if (\n+        config.seed !== undefined &&\n+        config.seed !== null &&\n+        self.defaults[effect] &&\n+        self.defaults[effect].seed !== undefined\n+      ) {\n+        if (values.seed === undefined || values.seed === null) {\n+          values.seed = config.seed;\n+        }\n+      }\n+    };\n+\n+    const runItemEffect = function (config, index, effect, values, layerId) {\n+      if (!values.skip) {\n+        if (generator[effect] != undefined) {\n+          generator[effect](values);\n+        } else if (self.effects[effect] != undefined) {\n+          config.items[index][2] = generator.doEffect(effect, values, layerId);\n+        } else {\n+          console.warn(\"undefined effect: \" + effect);\n+        }\n+      }\n+    };\n+\n     generator.renderItem = function (index, currentId, config, name) {\n       if (!config.items[index]) {\n         return;\n@@ -1500,16 +1525,7 @@ module.exports = function (tgen) {\n         layerId = effect === \"copy\" ? currentId + 1 : currentId;\n       }\n \n-      if (\n-        config.seed !== undefined &&\n-        config.seed !== null &&\n-        self.defaults[effect] &&\n-        self.defaults[effect].seed !== undefined\n-      ) {\n-        if (values.seed === undefined || values.seed === null) {\n-          values.seed = config.seed;\n-        }\n-      }\n+      applyItemSeed(config, effect, values);\n \n       if (effect == \"random\") {\n         effect = generator.randProperty(generator.defaults);\n@@ -1537,15 +1553,7 @@ module.exports = function (tgen) {\n         params: values,\n       });\n \n-      if (!values.skip) {\n-        if (generator[effect] != undefined) {\n-          generator[effect](values);\n-        } else if (self.effects[effect] != undefined) {\n-          config.items[index][2] = generator.doEffect(effect, values, layerId);\n-        } else {\n-          console.warn(\"undefined effect: \" + effect);\n-        }\n-      }\n+      runItemEffect(config, index, effect, values, layerId);\n \n       generator.layers[layerId] = generator.texture.export();\n\nCommitted characterization tests (first commit):\ndiff --git a/test/test.js b/test/test.js\nindex 608f6e8..65c78e7 100644\n--- a/test/test.js\n+++ b/test/test.js\n@@ -983,4 +983,323 @@ describe(\"tgen\", function () {\n     assert.strictEqual(pixel6[3], 255);\n   });\n \n+  describe(\"renderItem\", function () {\n+    it(\"renders nothing for an empty item list\", function () {\n+      const generator = tgen.init(8, 8);\n+      const events = [];\n+\n+      const result = generator.render({ items: [] }, function (name) {\n+        events.push(name);\n+      });\n+\n+      assert.strictEqual(result, generator);\n+      assert.strictEqual(generator.layers.length, 0);\n+      assert.deepStrictEqual(generator.params().items, []);\n+      assert.deepStrictEqual(events, [\"before-render\", \"after-render\"]);\n+    });\n+\n+    it(\"defaults missing and null item params to an empty object\", function () {\n+      const items = [[0, \"fill\"], [0, \"fill\", null]];\n+\n+      items.forEach(function (item) {\n+        const generator = tgen.init(8, 8);\n+\n+        generator.render({ items: [item] });\n+\n+        const stored = generator.config.items[0][2];\n+        assert.ok(stored && typeof stored === \"object\");\n+        assert.strictEqual(stored.rgba.length, 4);\n+        assert.strictEqual(generator.layers.length, 1);\n+        assert.strictEqual(generator.params().items[0][1], \"fill\");\n+        assert.strictEqual(generator.texture.data.length, 8 * 8 * 4);\n+      });\n+    });\n+\n+    it(\"uses currentId when layerId is null for non-copy effects\", function () {\n+      const generator = tgen.init(8, 8);\n+\n+      generator.render({\n+        items: [\n+          [0, \"fill\", { rgba: [10, 20, 30, 255] }],\n+          [null, \"fill\", { rgba: [40, 50, 60, 255] }],\n+        ],\n+      });\n+\n+      assert.strictEqual(generator.layers.length, 1);\n+      assert.strictEqual(generator.layers[1], undefined);\n+      assert.strictEqual(generator.params().items[1][0], 0);\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [40, 50, 60, 255]\n+      );\n+    });\n+\n+    it(\"uses the next layer id when layerId is null for copy\", function () {\n+      const generator = tgen.init(8, 8);\n+\n+      generator.render({\n+        items: [\n+          [0, \"fill\", { rgba: [10, 20, 30, 255] }],\n+          [null, \"copy\", { layer: 0 }],\n+        ],\n+      });\n+\n+      assert.strictEqual(generator.layers.length, 2);\n+      assert.deepStrictEqual(\n+        Array.from(generator.layers[1].slice(0, 4)),\n+        [10, 20, 30, 255]\n+      );\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [10, 20, 30, 255]\n+      );\n+      assert.strictEqual(generator.params().items[1][0], 1);\n+    });\n+\n+    it(\"propagates config.seed only to effects whose defaults define seed\", function () {\n+      const nullSeed = tgen.init(8, 8);\n+      nullSeed.render({\n+        seed: 55,\n+        items: [[0, \"clouds\", { seed: null, roughness: 2 }]],\n+      });\n+      assert.strictEqual(nullSeed.params().items[0][2].seed, 55);\n+\n+      const missingSeed = tgen.init(8, 8);\n+      missingSeed.render({\n+        seed: 55,\n+        items: [[0, \"clouds\"]],\n+      });\n+      assert.strictEqual(missingSeed.params().items[0][2].seed, 55);\n+\n+      const explicitSeed = tgen.init(8, 8);\n+      explicitSeed.render({\n+        seed: 55,\n+        items: [[0, \"clouds\", { seed: 999 }]],\n+      });\n+      assert.strictEqual(explicitSeed.params().items[0][2].seed, 999);\n+\n+      const noSeedDefault = tgen.init(8, 8);\n+      noSeedDefault.render({\n+        seed: 55,\n+        items: [[0, \"copy\", { layer: 0 }]],\n+      });\n+      const copyParams = noSeedDefault.params().items[0][2];\n+      assert.ok(copyParams && !(\"seed\" in copyParams));\n+\n+      [undefined, null].forEach(function (seed) {\n+        const generator = tgen.init(8, 8);\n+\n+        generator.render({\n+          seed: seed,\n+          items: [[0, \"fill\", { seed: 42, rgba: [1, 2, 3, 255] }]],\n+        });\n+\n+        assert.strictEqual(generator.params().items[0][2].seed, 42);\n+      });\n+    });\n+\n+    it(\"resolves a random effect through randProperty\", function () {\n+      const generator = tgen.init(8, 8);\n+      const original = generator.randProperty;\n+      let randomCalls = 0;\n+\n+      generator.randProperty = function (current, obj) {\n+        if (arguments.length === 1) {\n+          randomCalls++;\n+          return \"fill\";\n+        }\n+\n+        return original.call(generator, current, obj);\n+      };\n+\n+      generator.render({\n+        items: [[0, \"random\", { rgba: [12, 34, 56, 255] }]],\n+      });\n+\n+      assert.strictEqual(randomCalls, 1);\n+      assert.strictEqual(generator.layers.length, 1);\n+      assert.strictEqual(generator.params().items[0][1], \"fill\");\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [12, 34, 56, 255]\n+      );\n+    });\n+\n+    it(\"resolves an array effect through randItemSeed\", function () {\n+      const generator = tgen.init(8, 8);\n+\n+      generator.render({\n+        items: [[0, [\"fill\", \"fill\"], { rgba: [1, 2, 3, 255] }]],\n+      });\n+\n+      assert.strictEqual(generator.layers.length, 1);\n+      assert.strictEqual(generator.params().items[0][1], \"fill\");\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [1, 2, 3, 255]\n+      );\n+    });\n+\n+    it(\"reloads an existing layer and clears for a missing layer\", function () {\n+      const switchBack = tgen.init(8, 8);\n+      switchBack.render({\n+        items: [\n+          [0, \"fill\", { rgba: [255, 0, 0, 255] }],\n+          [1, \"fill\", { rgba: [0, 0, 255, 255] }],\n+          [0, \"invert\", { channels: [1, 1, 1, 0] }],\n+        ],\n+      });\n+\n+      assert.deepStrictEqual(\n+        Array.from(switchBack.texture.get(0, 0)),\n+        [0, 255, 255, 255]\n+      );\n+      assert.deepStrictEqual(\n+        Array.from(switchBack.layers[0].slice(0, 4)),\n+        [0, 255, 255, 255]\n+      );\n+      assert.deepStrictEqual(\n+        Array.from(switchBack.layers[1].slice(0, 4)),\n+        [0, 0, 255, 255]\n+      );\n+\n+      const missing = tgen.init(8, 8);\n+      missing.render({\n+        items: [\n+          [0, \"fill\", { rgba: [255, 0, 0, 255] }],\n+          [2, \"fill\", { rgba: [0, 255, 0, 255], skip: true }],\n+        ],\n+      });\n+\n+      assert.strictEqual(missing.layers.length, 3);\n+      assert.strictEqual(missing.layers[1], undefined);\n+      assert.deepStrictEqual(\n+        Array.from(missing.layers[2].slice(0, 4)),\n+        [0, 0, 0, 255]\n+      );\n+      assert.deepStrictEqual(\n+        Array.from(missing.texture.get(0, 0)),\n+        [0, 0, 0, 255]\n+      );\n+      assert.strictEqual(missing.params().items.length, 1);\n+    });\n+\n+    it(\"calls generator methods as effects without storing them\", function () {\n+      const generator = tgen.init(8, 8);\n+      const received = [];\n+\n+      generator.customEffect = function (values) {\n+        received.push(values);\n+      };\n+\n+      generator.render({ items: [[0, \"customEffect\", { foo: 1 }]] });\n+\n+      assert.strictEqual(received.length, 1);\n+      assert.strictEqual(received[0], generator.config.items[0][2]);\n+      assert.strictEqual(received[0].foo, 1);\n+      assert.strictEqual(generator.layers.length, 1);\n+      assert.deepStrictEqual(generator.params().items, []);\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [0, 0, 0, 255]\n+      );\n+    });\n+\n+    it(\"skips effects when params.skip is true\", function () {\n+      const generator = tgen.init(8, 8);\n+      let called = 0;\n+\n+      generator.customEffect = function () {\n+        called++;\n+      };\n+\n+      generator.render({ items: [[0, \"customEffect\", { skip: true }]] });\n+\n+      assert.strictEqual(called, 0);\n+      assert.strictEqual(generator.layers.length, 1);\n+      assert.deepStrictEqual(generator.params().items, []);\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [0, 0, 0, 255]\n+      );\n+    });\n+\n+    it(\"warns and continues for an undefined effect\", function () {\n+      const generator = tgen.init(8, 8);\n+      const warnings = [];\n+      const originalWarn = console.warn;\n+\n+      console.warn = function (message) {\n+        warnings.push(message);\n+      };\n+\n+      try {\n+        generator.render({\n+          seed: 55,\n+          items: [[0, \"does-not-exist\", {}]],\n+        });\n+      } finally {\n+        console.warn = originalWarn;\n+      }\n+\n+      assert.deepStrictEqual(warnings, [\"undefined effect: does-not-exist\"]);\n+      assert.strictEqual(generator.layers.length, 1);\n+      assert.deepStrictEqual(generator.params().items, []);\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [0, 0, 0, 255]\n+      );\n+    });\n+\n+    it(\"emits before and after effect events around each item\", function () {\n+      const generator = tgen.init(8, 8);\n+      const events = [];\n+\n+      generator.render(\n+        {\n+          seed: 55,\n+          items: [\n+            [0, \"fill\", { rgba: [10, 20, 30, 255] }],\n+            [0, \"invert\", { channels: [1, 1, 1, 0] }],\n+          ],\n+        },\n+        function (eventName, data) {\n+          if (eventName === \"before-effect\" || eventName === \"after-effect\") {\n+            events.push({\n+              eventName: eventName,\n+              layerId: data.layerId,\n+              itemIndex: data.itemIndex,\n+              effect: data.effect,\n+              params: data.params,\n+              hasLayer: \"layer\" in data,\n+            });\n+          }\n+        }\n+      );\n+\n+      assert.strictEqual(events.length, 4);\n+      assert.deepStrictEqual(\n+        events.map(function (event) {\n+          return [\n+            event.eventName,\n+            event.layerId,\n+            event.itemIndex,\n+            event.effect,\n+            event.hasLayer,\n+          ];\n+        }),\n+        [\n+          [\"before-effect\", 0, 0, undefined, true],\n+          [\"after-effect\", 0, 0, undefined, true],\n+          [\"before-effect\", 0, 1, undefined, true],\n+          [\"after-effect\", 0, 1, undefined, true],\n+        ]\n+      );\n+      assert.strictEqual(events[0].params.seed, 55);\n+      assert.strictEqual(events[1].params.seed, 55);\n+      assert.strictEqual(events[1].params.rgba[0], 10);\n+      assert.strictEqual(events[3].params.channels[0], 1);\n+    });\n+  });\n+\n });"
+            },
+            "metadata": {
+              "durationMs": 30
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_ef74c46c-1527-487d-a32e-9ea9390d3985",
+            "name": "diff_pending",
+            "ok": true,
+            "content": {
+              "diff": "Files changed (fix + tests): src/tgen-generator.js, test/test.js\n\nPending fix diff:\ndiff --git a/src/tgen-generator.js b/src/tgen-generator.js\nindex 14b6a8b..07b8e88 100644\n--- a/src/tgen-generator.js\n+++ b/src/tgen-generator.js\n@@ -1484,6 +1484,31 @@ module.exports = function (tgen) {\n       return this;\n     };\n \n+    const applyItemSeed = function (config, effect, values) {\n+      if (\n+        config.seed !== undefined &&\n+        config.seed !== null &&\n+        self.defaults[effect] &&\n+        self.defaults[effect].seed !== undefined\n+      ) {\n+        if (values.seed === undefined || values.seed === null) {\n+          values.seed = config.seed;\n+        }\n+      }\n+    };\n+\n+    const runItemEffect = function (config, index, effect, values, layerId) {\n+      if (!values.skip) {\n+        if (generator[effect] != undefined) {\n+          generator[effect](values);\n+        } else if (self.effects[effect] != undefined) {\n+          config.items[index][2] = generator.doEffect(effect, values, layerId);\n+        } else {\n+          console.warn(\"undefined effect: \" + effect);\n+        }\n+      }\n+    };\n+\n     generator.renderItem = function (index, currentId, config, name) {\n       if (!config.items[index]) {\n         return;\n@@ -1500,16 +1525,7 @@ module.exports = function (tgen) {\n         layerId = effect === \"copy\" ? currentId + 1 : currentId;\n       }\n \n-      if (\n-        config.seed !== undefined &&\n-        config.seed !== null &&\n-        self.defaults[effect] &&\n-        self.defaults[effect].seed !== undefined\n-      ) {\n-        if (values.seed === undefined || values.seed === null) {\n-          values.seed = config.seed;\n-        }\n-      }\n+      applyItemSeed(config, effect, values);\n \n       if (effect == \"random\") {\n         effect = generator.randProperty(generator.defaults);\n@@ -1537,15 +1553,7 @@ module.exports = function (tgen) {\n         params: values,\n       });\n \n-      if (!values.skip) {\n-        if (generator[effect] != undefined) {\n-          generator[effect](values);\n-        } else if (self.effects[effect] != undefined) {\n-          config.items[index][2] = generator.doEffect(effect, values, layerId);\n-        } else {\n-          console.warn(\"undefined effect: \" + effect);\n-        }\n-      }\n+      runItemEffect(config, index, effect, values, layerId);\n \n       generator.layers[layerId] = generator.texture.export();\n\nCommitted characterization tests (first commit):\ndiff --git a/test/test.js b/test/test.js\nindex 608f6e8..65c78e7 100644\n--- a/test/test.js\n+++ b/test/test.js\n@@ -983,4 +983,323 @@ describe(\"tgen\", function () {\n     assert.strictEqual(pixel6[3], 255);\n   });\n \n+  describe(\"renderItem\", function () {\n+    it(\"renders nothing for an empty item list\", function () {\n+      const generator = tgen.init(8, 8);\n+      const events = [];\n+\n+      const result = generator.render({ items: [] }, function (name) {\n+        events.push(name);\n+      });\n+\n+      assert.strictEqual(result, generator);\n+      assert.strictEqual(generator.layers.length, 0);\n+      assert.deepStrictEqual(generator.params().items, []);\n+      assert.deepStrictEqual(events, [\"before-render\", \"after-render\"]);\n+    });\n+\n+    it(\"defaults missing and null item params to an empty object\", function () {\n+      const items = [[0, \"fill\"], [0, \"fill\", null]];\n+\n+      items.forEach(function (item) {\n+        const generator = tgen.init(8, 8);\n+\n+        generator.render({ items: [item] });\n+\n+        const stored = generator.config.items[0][2];\n+        assert.ok(stored && typeof stored === \"object\");\n+        assert.strictEqual(stored.rgba.length, 4);\n+        assert.strictEqual(generator.layers.length, 1);\n+        assert.strictEqual(generator.params().items[0][1], \"fill\");\n+        assert.strictEqual(generator.texture.data.length, 8 * 8 * 4);\n+      });\n+    });\n+\n+    it(\"uses currentId when layerId is null for non-copy effects\", function () {\n+      const generator = tgen.init(8, 8);\n+\n+      generator.render({\n+        items: [\n+          [0, \"fill\", { rgba: [10, 20, 30, 255] }],\n+          [null, \"fill\", { rgba: [40, 50, 60, 255] }],\n+        ],\n+      });\n+\n+      assert.strictEqual(generator.layers.length, 1);\n+      assert.strictEqual(generator.layers[1], undefined);\n+      assert.strictEqual(generator.params().items[1][0], 0);\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [40, 50, 60, 255]\n+      );\n+    });\n+\n+    it(\"uses the next layer id when layerId is null for copy\", function () {\n+      const generator = tgen.init(8, 8);\n+\n+      generator.render({\n+        items: [\n+          [0, \"fill\", { rgba: [10, 20, 30, 255] }],\n+          [null, \"copy\", { layer: 0 }],\n+        ],\n+      });\n+\n+      assert.strictEqual(generator.layers.length, 2);\n+      assert.deepStrictEqual(\n+        Array.from(generator.layers[1].slice(0, 4)),\n+        [10, 20, 30, 255]\n+      );\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [10, 20, 30, 255]\n+      );\n+      assert.strictEqual(generator.params().items[1][0], 1);\n+    });\n+\n+    it(\"propagates config.seed only to effects whose defaults define seed\", function () {\n+      const nullSeed = tgen.init(8, 8);\n+      nullSeed.render({\n+        seed: 55,\n+        items: [[0, \"clouds\", { seed: null, roughness: 2 }]],\n+      });\n+      assert.strictEqual(nullSeed.params().items[0][2].seed, 55);\n+\n+      const missingSeed = tgen.init(8, 8);\n+      missingSeed.render({\n+        seed: 55,\n+        items: [[0, \"clouds\"]],\n+      });\n+      assert.strictEqual(missingSeed.params().items[0][2].seed, 55);\n+\n+      const explicitSeed = tgen.init(8, 8);\n+      explicitSeed.render({\n+        seed: 55,\n+        items: [[0, \"clouds\", { seed: 999 }]],\n+      });\n+      assert.strictEqual(explicitSeed.params().items[0][2].seed, 999);\n+\n+      const noSeedDefault = tgen.init(8, 8);\n+      noSeedDefault.render({\n+        seed: 55,\n+        items: [[0, \"copy\", { layer: 0 }]],\n+      });\n+      const copyParams = noSeedDefault.params().items[0][2];\n+      assert.ok(copyParams && !(\"seed\" in copyParams));\n+\n+      [undefined, null].forEach(function (seed) {\n+        const generator = tgen.init(8, 8);\n+\n+        generator.render({\n+          seed: seed,\n+          items: [[0, \"fill\", { seed: 42, rgba: [1, 2, 3, 255] }]],\n+        });\n+\n+        assert.strictEqual(generator.params().items[0][2].seed, 42);\n+      });\n+    });\n+\n+    it(\"resolves a random effect through randProperty\", function () {\n+      const generator = tgen.init(8, 8);\n+      const original = generator.randProperty;\n+      let randomCalls = 0;\n+\n+      generator.randProperty = function (current, obj) {\n+        if (arguments.length === 1) {\n+          randomCalls++;\n+          return \"fill\";\n+        }\n+\n+        return original.call(generator, current, obj);\n+      };\n+\n+      generator.render({\n+        items: [[0, \"random\", { rgba: [12, 34, 56, 255] }]],\n+      });\n+\n+      assert.strictEqual(randomCalls, 1);\n+      assert.strictEqual(generator.layers.length, 1);\n+      assert.strictEqual(generator.params().items[0][1], \"fill\");\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [12, 34, 56, 255]\n+      );\n+    });\n+\n+    it(\"resolves an array effect through randItemSeed\", function () {\n+      const generator = tgen.init(8, 8);\n+\n+      generator.render({\n+        items: [[0, [\"fill\", \"fill\"], { rgba: [1, 2, 3, 255] }]],\n+      });\n+\n+      assert.strictEqual(generator.layers.length, 1);\n+      assert.strictEqual(generator.params().items[0][1], \"fill\");\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [1, 2, 3, 255]\n+      );\n+    });\n+\n+    it(\"reloads an existing layer and clears for a missing layer\", function () {\n+      const switchBack = tgen.init(8, 8);\n+      switchBack.render({\n+        items: [\n+          [0, \"fill\", { rgba: [255, 0, 0, 255] }],\n+          [1, \"fill\", { rgba: [0, 0, 255, 255] }],\n+          [0, \"invert\", { channels: [1, 1, 1, 0] }],\n+        ],\n+      });\n+\n+      assert.deepStrictEqual(\n+        Array.from(switchBack.texture.get(0, 0)),\n+        [0, 255, 255, 255]\n+      );\n+      assert.deepStrictEqual(\n+        Array.from(switchBack.layers[0].slice(0, 4)),\n+        [0, 255, 255, 255]\n+      );\n+      assert.deepStrictEqual(\n+        Array.from(switchBack.layers[1].slice(0, 4)),\n+        [0, 0, 255, 255]\n+      );\n+\n+      const missing = tgen.init(8, 8);\n+      missing.render({\n+        items: [\n+          [0, \"fill\", { rgba: [255, 0, 0, 255] }],\n+          [2, \"fill\", { rgba: [0, 255, 0, 255], skip: true }],\n+        ],\n+      });\n+\n+      assert.strictEqual(missing.layers.length, 3);\n+      assert.strictEqual(missing.layers[1], undefined);\n+      assert.deepStrictEqual(\n+        Array.from(missing.layers[2].slice(0, 4)),\n+        [0, 0, 0, 255]\n+      );\n+      assert.deepStrictEqual(\n+        Array.from(missing.texture.get(0, 0)),\n+        [0, 0, 0, 255]\n+      );\n+      assert.strictEqual(missing.params().items.length, 1);\n+    });\n+\n+    it(\"calls generator methods as effects without storing them\", function () {\n+      const generator = tgen.init(8, 8);\n+      const received = [];\n+\n+      generator.customEffect = function (values) {\n+        received.push(values);\n+      };\n+\n+      generator.render({ items: [[0, \"customEffect\", { foo: 1 }]] });\n+\n+      assert.strictEqual(received.length, 1);\n+      assert.strictEqual(received[0], generator.config.items[0][2]);\n+      assert.strictEqual(received[0].foo, 1);\n+      assert.strictEqual(generator.layers.length, 1);\n+      assert.deepStrictEqual(generator.params().items, []);\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [0, 0, 0, 255]\n+      );\n+    });\n+\n+    it(\"skips effects when params.skip is true\", function () {\n+      const generator = tgen.init(8, 8);\n+      let called = 0;\n+\n+      generator.customEffect = function () {\n+        called++;\n+      };\n+\n+      generator.render({ items: [[0, \"customEffect\", { skip: true }]] });\n+\n+      assert.strictEqual(called, 0);\n+      assert.strictEqual(generator.layers.length, 1);\n+      assert.deepStrictEqual(generator.params().items, []);\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [0, 0, 0, 255]\n+      );\n+    });\n+\n+    it(\"warns and continues for an undefined effect\", function () {\n+      const generator = tgen.init(8, 8);\n+      const warnings = [];\n+      const originalWarn = console.warn;\n+\n+      console.warn = function (message) {\n+        warnings.push(message);\n+      };\n+\n+      try {\n+        generator.render({\n+          seed: 55,\n+          items: [[0, \"does-not-exist\", {}]],\n+        });\n+      } finally {\n+        console.warn = originalWarn;\n+      }\n+\n+      assert.deepStrictEqual(warnings, [\"undefined effect: does-not-exist\"]);\n+      assert.strictEqual(generator.layers.length, 1);\n+      assert.deepStrictEqual(generator.params().items, []);\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [0, 0, 0, 255]\n+      );\n+    });\n+\n+    it(\"emits before and after effect events around each item\", function () {\n+      const generator = tgen.init(8, 8);\n+      const events = [];\n+\n+      generator.render(\n+        {\n+          seed: 55,\n+          items: [\n+            [0, \"fill\", { rgba: [10, 20, 30, 255] }],\n+            [0, \"invert\", { channels: [1, 1, 1, 0] }],\n+          ],\n+        },\n+        function (eventName, data) {\n+          if (eventName === \"before-effect\" || eventName === \"after-effect\") {\n+            events.push({\n+              eventName: eventName,\n+              layerId: data.layerId,\n+              itemIndex: data.itemIndex,\n+              effect: data.effect,\n+              params: data.params,\n+              hasLayer: \"layer\" in data,\n+            });\n+          }\n+        }\n+      );\n+\n+      assert.strictEqual(events.length, 4);\n+      assert.deepStrictEqual(\n+        events.map(function (event) {\n+          return [\n+            event.eventName,\n+            event.layerId,\n+            event.itemIndex,\n+            event.effect,\n+            event.hasLayer,\n+          ];\n+        }),\n+        [\n+          [\"before-effect\", 0, 0, undefined, true],\n+          [\"after-effect\", 0, 0, undefined, true],\n+          [\"before-effect\", 0, 1, undefined, true],\n+          [\"after-effect\", 0, 1, undefined, true],\n+        ]\n+      );\n+      assert.strictEqual(events[0].params.seed, 55);\n+      assert.strictEqual(events[1].params.seed, 55);\n+      assert.strictEqual(events[1].params.rgba[0], 10);\n+      assert.strictEqual(events[3].params.channels[0], 1);\n+    });\n+  });\n+\n });"
+            },
+            "metadata": {
+              "durationMs": 30
+            }
+          }
+        },
+        {
+          "nodeId": "review",
+          "kind": "agent",
+          "status": "succeeded",
+          "superstep": 5,
+          "startedAt": "2026-12-21T06:05:25.928Z",
+          "endedAt": "2026-12-21T06:05:28.081Z",
+          "input": "Review one autonomous fix.\nIssue AaKUp_PWnoqXZKuEVsfq (javascript:S3776): Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.\nFile: src/tgen-generator.js\nDiff (fix diff first, then the committed characterization tests):\nFiles changed (fix + tests): src/tgen-generator.js, test/test.js\n\nPending fix diff:\ndiff --git a/src/tgen-generator.js b/src/tgen-generator.js\nindex 14b6a8b..07b8e88 100644\n--- a/src/tgen-generator.js\n+++ b/src/tgen-generator.js\n@@ -1484,6 +1484,31 @@ module.exports = function (tgen) {\n       return this;\n     };\n \n+    const applyItemSeed = function (config, effect, values) {\n+      if (\n+        config.seed !== undefined &&\n+        config.seed !== null &&\n+        self.defaults[effect] &&\n+        self.defaults[effect].seed !== undefined\n+      ) {\n+        if (values.seed === undefined || values.seed === null) {\n+          values.seed = config.seed;\n+        }\n+      }\n+    };\n+\n+    const runItemEffect = function (config, index, effect, values, layerId) {\n+      if (!values.skip) {\n+        if (generator[effect] != undefined) {\n+          generator[effect](values);\n+        } else if (self.effects[effect] != undefined) {\n+          config.items[index][2] = generator.doEffect(effect, values, layerId);\n+        } else {\n+          console.warn(\"undefined effect: \" + effect);\n+        }\n+      }\n+    };\n+\n     generator.renderItem = function (index, currentId, config, name) {\n       if (!config.items[index]) {\n         return;\n@@ -1500,16 +1525,7 @@ module.exports = function (tgen) {\n         layerId = effect === \"copy\" ? currentId + 1 : currentId;\n       }\n \n-      if (\n-        config.seed !== undefined &&\n-        config.seed !== null &&\n-        self.defaults[effect] &&\n-        self.defaults[effect].seed !== undefined\n-      ) {\n-        if (values.seed === undefined || values.seed === null) {\n-          values.seed = config.seed;\n-        }\n-      }\n+      applyItemSeed(config, effect, values);\n \n       if (effect == \"random\") {\n         effect = generator.randProperty(generator.defaults);\n@@ -1537,15 +1553,7 @@ module.exports = function (tgen) {\n         params: values,\n       });\n \n-      if (!values.skip) {\n-        if (generator[effect] != undefined) {\n-          generator[effect](values);\n-        } else if (self.effects[effect] != undefined) {\n-          config.items[index][2] = generator.doEffect(effect, values, layerId);\n-        } else {\n-          console.warn(\"undefined effect: \" + effect);\n-        }\n-      }\n+      runItemEffect(config, index, effect, values, layerId);\n \n       generator.layers[layerId] = generator.texture.export();\n\nCommitted characterization tests (first commit):\ndiff --git a/test/test.js b/test/test.js\nindex 608f6e8..65c78e7 100644\n--- a/test/test.js\n+++ b/test/test.js\n@@ -983,4 +983,323 @@ describe(\"tgen\", function () {\n     assert.strictEqual(pixel6[3], 255);\n   });\n \n+  describe(\"renderItem\", function () {\n+    it(\"renders nothing for an empty item list\", function () {\n+      const generator = tgen.init(8, 8);\n+      const events = [];\n+\n+      const result = generator.render({ items: [] }, function (name) {\n+        events.push(name);\n+      });\n+\n+      assert.strictEqual(result, generator);\n+      assert.strictEqual(generator.layers.length, 0);\n+      assert.deepStrictEqual(generator.params().items, []);\n+      assert.deepStrictEqual(events, [\"before-render\", \"after-render\"]);\n+    });\n+\n+    it(\"defaults missing and null item params to an empty object\", function () {\n+      const items = [[0, \"fill\"], [0, \"fill\", null]];\n+\n+      items.forEach(function (item) {\n+        const generator = tgen.init(8, 8);\n+\n+        generator.render({ items: [item] });\n+\n+        const stored = generator.config.items[0][2];\n+        assert.ok(stored && typeof stored === \"object\");\n+        assert.strictEqual(stored.rgba.length, 4);\n+        assert.strictEqual(generator.layers.length, 1);\n+        assert.strictEqual(generator.params().items[0][1], \"fill\");\n+        assert.strictEqual(generator.texture.data.length, 8 * 8 * 4);\n+      });\n+    });\n+\n+    it(\"uses currentId when layerId is null for non-copy effects\", function () {\n+      const generator = tgen.init(8, 8);\n+\n+      generator.render({\n+        items: [\n+          [0, \"fill\", { rgba: [10, 20, 30, 255] }],\n+          [null, \"fill\", { rgba: [40, 50, 60, 255] }],\n+        ],\n+      });\n+\n+      assert.strictEqual(generator.layers.length, 1);\n+      assert.strictEqual(generator.layers[1], undefined);\n+      assert.strictEqual(generator.params().items[1][0], 0);\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [40, 50, 60, 255]\n+      );\n+    });\n+\n+    it(\"uses the next layer id when layerId is null for copy\", function () {\n+      const generator = tgen.init(8, 8);\n+\n+      generator.render({\n+        items: [\n+          [0, \"fill\", { rgba: [10, 20, 30, 255] }],\n+          [null, \"copy\", { layer: 0 }],\n+        ],\n+      });\n+\n+      assert.strictEqual(generator.layers.length, 2);\n+      assert.deepStrictEqual(\n+        Array.from(generator.layers[1].slice(0, 4)),\n+        [10, 20, 30, 255]\n+      );\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [10, 20, 30, 255]\n+      );\n+      assert.strictEqual(generator.params().items[1][0], 1);\n+    });\n+\n+    it(\"propagates config.seed only to effects whose defaults define seed\", function () {\n+      const nullSeed = tgen.init(8, 8);\n+      nullSeed.render({\n+        seed: 55,\n+        items: [[0, \"clouds\", { seed: null, roughness: 2 }]],\n+      });\n+      assert.strictEqual(nullSeed.params().items[0][2].seed, 55);\n+\n+      const missingSeed = tgen.init(8, 8);\n+      missingSeed.render({\n+        seed: 55,\n+        items: [[0, \"clouds\"]],\n+      });\n+      assert.strictEqual(missingSeed.params().items[0][2].seed, 55);\n+\n+      const explicitSeed = tgen.init(8, 8);\n+      explicitSeed.render({\n+        seed: 55,\n+        items: [[0, \"clouds\", { seed: 999 }]],\n+      });\n+      assert.strictEqual(explicitSeed.params().items[0][2].seed, 999);\n+\n+      const noSeedDefault = tgen.init(8, 8);\n+      noSeedDefault.render({\n+        seed: 55,\n+        items: [[0, \"copy\", { layer: 0 }]],\n+      });\n+      const copyParams = noSeedDefault.params().items[0][2];\n+      assert.ok(copyParams && !(\"seed\" in copyParams));\n+\n+      [undefined, null].forEach(function (seed) {\n+        const generator = tgen.init(8, 8);\n+\n+        generator.render({\n+          seed: seed,\n+          items: [[0, \"fill\", { seed: 42, rgba: [1, 2, 3, 255] }]],\n+        });\n+\n+        assert.strictEqual(generator.params().items[0][2].seed, 42);\n+      });\n+    });\n+\n+    it(\"resolves a random effect through randProperty\", function () {\n+      const generator = tgen.init(8, 8);\n+      const original = generator.randProperty;\n+      let randomCalls = 0;\n+\n+      generator.randProperty = function (current, obj) {\n+        if (arguments.length === 1) {\n+          randomCalls++;\n+          return \"fill\";\n+        }\n+\n+        return original.call(generator, current, obj);\n+      };\n+\n+      generator.render({\n+        items: [[0, \"random\", { rgba: [12, 34, 56, 255] }]],\n+      });\n+\n+      assert.strictEqual(randomCalls, 1);\n+      assert.strictEqual(generator.layers.length, 1);\n+      assert.strictEqual(generator.params().items[0][1], \"fill\");\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [12, 34, 56, 255]\n+      );\n+    });\n+\n+    it(\"resolves an array effect through randItemSeed\", function () {\n+      const generator = tgen.init(8, 8);\n+\n+      generator.render({\n+        items: [[0, [\"fill\", \"fill\"], { rgba: [1, 2, 3, 255] }]],\n+      });\n+\n+      assert.strictEqual(generator.layers.length, 1);\n+      assert.strictEqual(generator.params().items[0][1], \"fill\");\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [1, 2, 3, 255]\n+      );\n+    });\n+\n+    it(\"reloads an existing layer and clears for a missing layer\", function () {\n+      const switchBack = tgen.init(8, 8);\n+      switchBack.render({\n+        items: [\n+          [0, \"fill\", { rgba: [255, 0, 0, 255] }],\n+          [1, \"fill\", { rgba: [0, 0, 255, 255] }],\n+          [0, \"invert\", { channels: [1, 1, 1, 0] }],\n+        ],\n+      });\n+\n+      assert.deepStrictEqual(\n+        Array.from(switchBack.texture.get(0, 0)),\n+        [0, 255, 255, 255]\n+      );\n+      assert.deepStrictEqual(\n+        Array.from(switchBack.layers[0].slice(0, 4)),\n+        [0, 255, 255, 255]\n+      );\n+      assert.deepStrictEqual(\n+        Array.from(switchBack.layers[1].slice(0, 4)),\n+        [0, 0, 255, 255]\n+      );\n+\n+      const missing = tgen.init(8, 8);\n+      missing.render({\n+        items: [\n+          [0, \"fill\", { rgba: [255, 0, 0, 255] }],\n+          [2, \"fill\", { rgba: [0, 255, 0, 255], skip: true }],\n+        ],\n+      });\n+\n+      assert.strictEqual(missing.layers.length, 3);\n+      assert.strictEqual(missing.layers[1], undefined);\n+      assert.deepStrictEqual(\n+        Array.from(missing.layers[2].slice(0, 4)),\n+        [0, 0, 0, 255]\n+      );\n+      assert.deepStrictEqual(\n+        Array.from(missing.texture.get(0, 0)),\n+        [0, 0, 0, 255]\n+      );\n+      assert.strictEqual(missing.params().items.length, 1);\n+    });\n+\n+    it(\"calls generator methods as effects without storing them\", function () {\n+      const generator = tgen.init(8, 8);\n+      const received = [];\n+\n+      generator.customEffect = function (values) {\n+        received.push(values);\n+      };\n+\n+      generator.render({ items: [[0, \"customEffect\", { foo: 1 }]] });\n+\n+      assert.strictEqual(received.length, 1);\n+      assert.strictEqual(received[0], generator.config.items[0][2]);\n+      assert.strictEqual(received[0].foo, 1);\n+      assert.strictEqual(generator.layers.length, 1);\n+      assert.deepStrictEqual(generator.params().items, []);\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [0, 0, 0, 255]\n+      );\n+    });\n+\n+    it(\"skips effects when params.skip is true\", function () {\n+      const generator = tgen.init(8, 8);\n+      let called = 0;\n+\n+      generator.customEffect = function () {\n+        called++;\n+      };\n+\n+      generator.render({ items: [[0, \"customEffect\", { skip: true }]] });\n+\n+      assert.strictEqual(called, 0);\n+      assert.strictEqual(generator.layers.length, 1);\n+      assert.deepStrictEqual(generator.params().items, []);\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [0, 0, 0, 255]\n+      );\n+    });\n+\n+    it(\"warns and continues for an undefined effect\", function () {\n+      const generator = tgen.init(8, 8);\n+      const warnings = [];\n+      const originalWarn = console.warn;\n+\n+      console.warn = function (message) {\n+        warnings.push(message);\n+      };\n+\n+      try {\n+        generator.render({\n+          seed: 55,\n+          items: [[0, \"does-not-exist\", {}]],\n+        });\n+      } finally {\n+        console.warn = originalWarn;\n+      }\n+\n+      assert.deepStrictEqual(warnings, [\"undefined effect: does-not-exist\"]);\n+      assert.strictEqual(generator.layers.length, 1);\n+      assert.deepStrictEqual(generator.params().items, []);\n+      assert.deepStrictEqual(\n+        Array.from(generator.texture.get(0, 0)),\n+        [0, 0, 0, 255]\n+      );\n+    });\n+\n+    it(\"emits before and after effect events around each item\", function () {\n+      const generator = tgen.init(8, 8);\n+      const events = [];\n+\n+      generator.render(\n+        {\n+          seed: 55,\n+          items: [\n+            [0, \"fill\", { rgba: [10, 20, 30, 255] }],\n+            [0, \"invert\", { channels: [1, 1, 1, 0] }],\n+          ],\n+        },\n+        function (eventName, data) {\n+          if (eventName === \"before-effect\" || eventName === \"after-effect\") {\n+            events.push({\n+              eventName: eventName,\n+              layerId: data.layerId,\n+              itemIndex: data.itemIndex,\n+              effect: data.effect,\n+              params: data.params,\n+              hasLayer: \"layer\" in data,\n+            });\n+          }\n+        }\n+      );\n+\n+      assert.strictEqual(events.length, 4);\n+      assert.deepStrictEqual(\n+        events.map(function (event) {\n+          return [\n+            event.eventName,\n+            event.layerId,\n+            event.itemIndex,\n+            event.effect,\n+            event.hasLayer,\n+          ];\n+        }),\n+        [\n+          [\"before-effect\", 0, 0, undefined, true],\n+          [\"after-effect\", 0, 0, undefined, true],\n+          [\"before-effect\", 0, 1, undefined, true],\n+          [\"after-effect\", 0, 1, undefined, true],\n+        ]\n+      );\n+      assert.strictEqual(events[0].params.seed, 55);\n+      assert.strictEqual(events[1].params.seed, 55);\n+      assert.strictEqual(events[1].params.rgba[0], 10);\n+      assert.strictEqual(events[3].params.channels[0], 1);\n+    });\n+  });\n+\n });\n\nReject if the fix weakens or deletes characterization tests or changes behavior for a code smell. If the diff was truncated, judge the production hunks that are shown and mention the truncation; never reject only because a large test section was cut off. Reply with one line: APPROVE or REJECT: <short reason>.",
+          "output": {
+            "id": "run_9f643ebb-d1db-4b68-a83a-d1bf733ee9d1",
+            "agentId": "reviewer",
+            "sessionId": "session_a61b9386-3edb-4f18-aae0-678e4c1b2561",
+            "traceId": "trace_f3ed07a4-867b-41d9-b6e0-6dec24505a1f",
+            "content": "APPROVE — Extracts two helper functions from renderItem, preserving behavior, reducing Cognitive Complexity; tests added, none deleted, no forbidden files touched.",
+            "toolResults": [],
+            "learningItems": 0,
+            "memoriesWritten": 0
+          },
+          "runtimeRunId": "run_9f643ebb-d1db-4b68-a83a-d1bf733ee9d1",
+          "runtimeTraceId": "trace_f3ed07a4-867b-41d9-b6e0-6dec24505a1f",
+          "attempts": 1
+        },
+        {
+          "nodeId": "commit",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 6,
+          "startedAt": "2026-12-21T06:05:28.084Z",
+          "endedAt": "2026-12-21T06:05:30.738Z",
+          "input": {
+            "id": "run_9f643ebb-d1db-4b68-a83a-d1bf733ee9d1",
+            "agentId": "reviewer",
+            "sessionId": "session_a61b9386-3edb-4f18-aae0-678e4c1b2561",
+            "traceId": "trace_f3ed07a4-867b-41d9-b6e0-6dec24505a1f",
+            "content": "APPROVE — Extracts two helper functions from renderItem, preserving behavior, reducing Cognitive Complexity; tests added, none deleted, no forbidden files touched.",
+            "toolResults": [],
+            "learningItems": 0,
+            "memoriesWritten": 0
+          },
+          "output": {
+            "id": "tool_call_4991d563-256d-403d-b1fd-6be9f7cb5dec",
+            "name": "commit_push",
+            "ok": true,
+            "content": {
+              "committed": true,
+              "pushed": true,
+              "changedFiles": [
+                "src/tgen-generator.js",
+                "test/test.js"
+              ],
+              "deniedPaths": [],
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 2653
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_4991d563-256d-403d-b1fd-6be9f7cb5dec",
+            "name": "commit_push",
+            "ok": true,
+            "content": {
+              "committed": true,
+              "pushed": true,
+              "changedFiles": [
+                "src/tgen-generator.js",
+                "test/test.js"
+              ],
+              "deniedPaths": [],
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 2653
+            }
+          }
+        },
+        {
+          "nodeId": "verify",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 7,
+          "startedAt": "2026-12-21T06:05:30.740Z",
+          "endedAt": "2026-12-21T06:06:41.348Z",
+          "input": {
+            "id": "tool_call_4991d563-256d-403d-b1fd-6be9f7cb5dec",
+            "name": "commit_push",
+            "ok": true,
+            "content": {
+              "committed": true,
+              "pushed": true,
+              "changedFiles": [
+                "src/tgen-generator.js",
+                "test/test.js"
+              ],
+              "deniedPaths": [],
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 2653
+            }
+          },
+          "output": {
+            "id": "tool_call_f23d7e64-3094-4ee4-a761-0f7ad0f42581",
+            "name": "verify_issue",
+            "ok": true,
+            "content": {
+              "passed": true,
+              "testsOk": true,
+              "gateStatus": "OK",
+              "prNumber": 11,
+              "prUrl": "https://github.com/shreepalgoyal/tgen/pull/11",
+              "sonarAfter": "clear",
+              "deniedPaths": [],
+              "output": "tests passed; gate OK; rule no longer reported"
+            },
+            "metadata": {
+              "durationMs": 70607
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_f23d7e64-3094-4ee4-a761-0f7ad0f42581",
+            "name": "verify_issue",
+            "ok": true,
+            "content": {
+              "passed": true,
+              "testsOk": true,
+              "gateStatus": "OK",
+              "prNumber": 11,
+              "prUrl": "https://github.com/shreepalgoyal/tgen/pull/11",
+              "sonarAfter": "clear",
+              "deniedPaths": [],
+              "output": "tests passed; gate OK; rule no longer reported"
+            },
+            "metadata": {
+              "durationMs": 70607
+            }
+          }
+        },
+        {
+          "nodeId": "publish",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 8,
+          "startedAt": "2026-12-21T06:06:41.352Z",
+          "endedAt": "2026-12-21T06:06:45.541Z",
+          "input": {
+            "id": "tool_call_f23d7e64-3094-4ee4-a761-0f7ad0f42581",
+            "name": "verify_issue",
+            "ok": true,
+            "content": {
+              "passed": true,
+              "testsOk": true,
+              "gateStatus": "OK",
+              "prNumber": 11,
+              "prUrl": "https://github.com/shreepalgoyal/tgen/pull/11",
+              "sonarAfter": "clear",
+              "deniedPaths": [],
+              "output": "tests passed; gate OK; rule no longer reported"
+            },
+            "metadata": {
+              "durationMs": 70607
+            }
+          },
+          "output": {
+            "id": "tool_call_24bc7d41-b50f-4327-a2de-1857918b9178",
+            "name": "publish_issue",
+            "ok": true,
+            "content": {
+              "issueKey": "AaKUp_PWnoqXZKuEVsfq",
+              "rule": "javascript:S3776",
+              "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+              "file": "src/tgen-generator.js",
+              "outcome": "fixed",
+              "branch": "nightshift/aakup-pwnoqxzkuevsfq",
+              "changedFiles": [
+                "src/tgen-generator.js",
+                "test/test.js"
+              ],
+              "testsOk": true,
+              "gateStatus": "OK",
+              "prUrl": "https://github.com/shreepalgoyal/tgen/pull/11",
+              "review": "APPROVE — Extracts two helper functions from renderItem, preserving behavior, reducing Cognitive Complexity; tests added, none deleted, no forbidden files touched.",
+              "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/11",
+              "characterization": {
+                "files": [
+                  "test/test.js"
+                ],
+                "note": ""
+              },
+              "tirion": {
+                "ok": true,
+                "exitCode": 0,
+                "outcome": "completed",
+                "sessionId": "sess_52bcdf79b4aad971",
+                "durationMs": 32278,
+                "finalText": "I extracted the seed-propagation logic into a local `applyItemSeed` helper and the effect-dispatch/skip logic into a `runItemEffect` helper in `src/tgen-generator.js`, lowering `renderItem`'s Cognitive Complexity below the 15 limit without changing its behavior. All 40 tests pass."
+              },
+              "at": "2026-12-21T06:06:45.501Z"
+            },
+            "metadata": {
+              "durationMs": 4187
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_24bc7d41-b50f-4327-a2de-1857918b9178",
+            "name": "publish_issue",
+            "ok": true,
+            "content": {
+              "issueKey": "AaKUp_PWnoqXZKuEVsfq",
+              "rule": "javascript:S3776",
+              "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+              "file": "src/tgen-generator.js",
+              "outcome": "fixed",
+              "branch": "nightshift/aakup-pwnoqxzkuevsfq",
+              "changedFiles": [
+                "src/tgen-generator.js",
+                "test/test.js"
+              ],
+              "testsOk": true,
+              "gateStatus": "OK",
+              "prUrl": "https://github.com/shreepalgoyal/tgen/pull/11",
+              "review": "APPROVE — Extracts two helper functions from renderItem, preserving behavior, reducing Cognitive Complexity; tests added, none deleted, no forbidden files touched.",
+              "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/11",
+              "characterization": {
+                "files": [
+                  "test/test.js"
+                ],
+                "note": ""
+              },
+              "tirion": {
+                "ok": true,
+                "exitCode": 0,
+                "outcome": "completed",
+                "sessionId": "sess_52bcdf79b4aad971",
+                "durationMs": 32278,
+                "finalText": "I extracted the seed-propagation logic into a local `applyItemSeed` helper and the effect-dispatch/skip logic into a `runItemEffect` helper in `src/tgen-generator.js`, lowering `renderItem`'s Cognitive Complexity below the 15 limit without changing its behavior. All 40 tests pass."
+              },
+              "at": "2026-12-21T06:06:45.501Z"
+            },
+            "metadata": {
+              "durationMs": 4187
+            }
+          }
+        },
+        {
+          "nodeId": "result",
+          "kind": "output",
+          "status": "succeeded",
+          "superstep": 9,
+          "startedAt": "2026-12-21T06:06:45.542Z",
+          "endedAt": "2026-12-21T06:06:45.543Z",
+          "input": {
+            "issueKey": "AaKUp_PWnoqXZKuEVsfq",
+            "rule": "javascript:S3776",
+            "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+            "file": "src/tgen-generator.js",
+            "outcome": "fixed",
+            "branch": "nightshift/aakup-pwnoqxzkuevsfq",
+            "changedFiles": [
+              "src/tgen-generator.js",
+              "test/test.js"
+            ],
+            "testsOk": true,
+            "gateStatus": "OK",
+            "prUrl": "https://github.com/shreepalgoyal/tgen/pull/11",
+            "review": "APPROVE — Extracts two helper functions from renderItem, preserving behavior, reducing Cognitive Complexity; tests added, none deleted, no forbidden files touched.",
+            "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/11",
+            "characterization": {
+              "files": [
+                "test/test.js"
+              ],
+              "note": ""
+            },
+            "tirion": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": "completed",
+              "sessionId": "sess_52bcdf79b4aad971",
+              "durationMs": 32278,
+              "finalText": "I extracted the seed-propagation logic into a local `applyItemSeed` helper and the effect-dispatch/skip logic into a `runItemEffect` helper in `src/tgen-generator.js`, lowering `renderItem`'s Cognitive Complexity below the 15 limit without changing its behavior. All 40 tests pass."
+            },
+            "at": "2026-12-21T06:06:45.501Z"
+          },
+          "output": {
+            "issueKey": "AaKUp_PWnoqXZKuEVsfq",
+            "rule": "javascript:S3776",
+            "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+            "file": "src/tgen-generator.js",
+            "outcome": "fixed",
+            "branch": "nightshift/aakup-pwnoqxzkuevsfq",
+            "changedFiles": [
+              "src/tgen-generator.js",
+              "test/test.js"
+            ],
+            "testsOk": true,
+            "gateStatus": "OK",
+            "prUrl": "https://github.com/shreepalgoyal/tgen/pull/11",
+            "review": "APPROVE — Extracts two helper functions from renderItem, preserving behavior, reducing Cognitive Complexity; tests added, none deleted, no forbidden files touched.",
+            "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/11",
+            "characterization": {
+              "files": [
+                "test/test.js"
+              ],
+              "note": ""
+            },
+            "tirion": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": "completed",
+              "sessionId": "sess_52bcdf79b4aad971",
+              "durationMs": 32278,
+              "finalText": "I extracted the seed-propagation logic into a local `applyItemSeed` helper and the effect-dispatch/skip logic into a `runItemEffect` helper in `src/tgen-generator.js`, lowering `renderItem`'s Cognitive Complexity below the 15 limit without changing its behavior. All 40 tests pass."
+            },
+            "at": "2026-12-21T06:06:45.501Z"
+          }
+        }
+      ]
+    },
+    "graphFingerprint": "7725db30a711b48bb4e6a9f347f62ad71a2d672adcb1cad6faf8ae2f8fe7b064"
+  }
+}

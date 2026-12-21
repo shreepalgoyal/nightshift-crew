@@ -1,0 +1,32 @@
+{
+  "issueKey": "AaKUp_PWnoqXZKuEVsfd",
+  "rule": "javascript:S3358",
+  "message": "Extract this nested ternary operation into an independent statement.",
+  "file": "src/tgen-generator.js",
+  "outcome": "fixed",
+  "branch": "nightshift/aakup-pwnoqxzkuevsfd",
+  "changedFiles": [
+    "src/tgen-generator.js",
+    "test/easing.test.js"
+  ],
+  "testsOk": true,
+  "gateStatus": "OK",
+  "prUrl": "https://github.com/shreepalgoyal/tgen/pull/12",
+  "review": "APPROVE: Extracts nested ternary into early-return ifs, preserving behavior exactly; adds characterization tests.",
+  "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/12",
+  "characterization": {
+    "files": [
+      "test/easing.test.js"
+    ],
+    "note": ""
+  },
+  "tirion": {
+    "ok": true,
+    "exitCode": 0,
+    "outcome": "completed",
+    "sessionId": "sess_fb793ed6a0d5499f",
+    "durationMs": 20583,
+    "finalText": "Replaced the nested ternary in `InOutExpo` (`src/tgen-generator.js:674`) with early-return checks for `x === 0` and `x === 1`, leaving the remaining `x < 0.5` ternary intact and behavior unchanged. Ran `npm test`: all 33 tests passed."
+  },
+  "at": "2026-12-21T06:09:21.385Z"
+}
