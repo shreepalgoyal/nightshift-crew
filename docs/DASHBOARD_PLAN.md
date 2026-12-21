@@ -115,6 +115,11 @@ The page must remain short enough to scan: summary first, cards/details after; l
   overnight shift (default) and the separate `2026-12-22` plug test, with PR #5's 12,000-character
   truncation and PR #10's Reviewer refusal called out honestly.
 - `runs/` was not modified. The generated file is committed at `docs/index.html`.
+- Visual pass (22 Dec 2026): light editorial morning-report layout with a serif display face, system
+  sans body (minimum 14 px), inline SVG icons, a night funnel (scanned → picked → attempted → PRs → ready),
+  a shift ledger, direct "Review first" PR links, a SonarQube project link, a "never merges" stamp,
+  cost-per-ready-PR note, hash/keyboard-accessible night tabs and print styles. Explanatory filler was
+  cut; status colour is reserved for data and outcomes.
 
 ## Original on-camera build order (Tirion, not executed)
 

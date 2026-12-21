@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import type { IssueResult, NightPlan } from "./state.js";
 
 export const DEFAULT_REPO_URL = "https://github.com/shreepalgoyal/nightshift-crew";
+export const DEFAULT_SONAR_URL = "https://sonarqube.us/project/overview?id=shreepalgoyal_nightshift-crew";
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const OLD_REVIEW_CAP = 12_000;
 
@@ -945,310 +946,800 @@ export function buildDashboardModel(data: DashboardNightData[], options: Dashboa
   return { nights, defaultDate, repoUrl, repoName };
 }
 
-function pill(text: string, tone = "neutral"): string {
-  return `<span class="pill pill-${tone}">${escapeHtml(text)}</span>`;
+function icon(name: string, className = "icon"): string {
+  return `<svg class="${className}" aria-hidden="true" focusable="false"><use href="#${name}"></use></svg>`;
 }
 
-function link(url: string | null | undefined, label: string, className = ""): string {
+function badge(text: string, tone = "neutral", iconName?: string): string {
+  return `<span class="badge badge-${tone}">${iconName ? icon(iconName, "icon icon-sm") : ""}<span>${escapeHtml(text)}</span></span>`;
+}
+
+function link(url: string | null | undefined, label: string, className = "", iconName?: string): string {
   if (!url) return "";
   const cls = className ? ` class="${className}"` : "";
-  return `<a${cls} href="${escapeHtml(safeUrl(url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`;
+  const iconHtml = iconName ? icon(iconName, "icon icon-sm") : "";
+  return `<a${cls} href="${escapeHtml(safeUrl(url))}" target="_blank" rel="noopener noreferrer"><span>${escapeHtml(label)}</span>${iconHtml}</a>`;
 }
 
 function verdictTone(verdict: ReviewerVerdictKind): string {
-  return verdict === "APPROVE" ? "ok" : verdict === "REJECT" ? "bad" : "muted";
+  return verdict === "APPROVE" ? "ok" : verdict === "REJECT" ? "bad" : "neutral";
+}
+
+function verdictIcon(verdict: ReviewerVerdictKind): string {
+  return verdict === "APPROVE" ? "i-check" : verdict === "REJECT" ? "i-x" : "i-alert";
 }
 
 function outcomeTone(outcome: string | undefined): string {
   if (outcome === "fixed") return "ok";
   if (outcome === "review-rejected" || outcome === "tirion-failed" || outcome === "gate-failed" || outcome === "tests-failed") return "bad";
   if (outcome === "uncharacterized" || outcome === "interrupted") return "warn";
-  return "muted";
+  return "neutral";
 }
 
-function renderSummary(night: NightModel): string {
+function outcomeIcon(outcome: string | undefined): string {
+  if (outcome === "fixed") return "i-check";
+  if (outcome === "review-rejected" || outcome === "gate-failed" || outcome === "tests-failed" || outcome === "tirion-failed") return "i-x";
+  if (outcome === "uncharacterized" || outcome === "interrupted") return "i-alert";
+  return "i-dot";
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function formatDateLabel(date: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!match) return date;
+  const month = MONTHS[Number(match[2]) - 1] ?? match[2];
+  return `${Number(match[3])} ${month} ${match[1]}`;
+}
+
+function formatUtcStamp(iso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso);
+  if (!match) return iso || "—";
+  const month = MONTHS[Number(match[2]) - 1] ?? match[2];
+  return `${Number(match[3])} ${month} ${match[1]}, ${match[4]}:${match[5]} UTC`;
+}
+
+function isPlugTest(night: NightModel): boolean {
+  return night.resume.restarted.length > 0 || night.date === "2026-12-22";
+}
+
+function tabLabel(night: NightModel): string {
+  if (isPlugTest(night)) return `${formatDateLabel(night.date)} · plug test`;
+  return `${formatDateLabel(night.date)} · ${humanDuration(night.summary.durationMs)} shift`;
+}
+
+function headlineFor(night: NightModel): string {
   const s = night.summary;
-  const metrics: Array<[string, string, string]> = [
-    ["Issues attempted", String(s.attempted), `${s.planned} picked of ${s.scanned} scanned`],
-    ["PRs opened", String(s.prsOpened), `${s.ready} ready · ${s.draftRefused} drafts refused`],
-    ["Ready for review", String(s.ready), "Reviewer approved + tests + coverage + gate OK + rule gone"],
-    ["Needs a human", String(s.needsAttention), `${s.draftRefused} rejected drafts + ${s.noPr} runs without a PR`],
-    ["Merged", String(s.merged), "The crew never merges"],
-    ["Reviewer verdicts", `${s.reviewerApprove} / ${s.reviewerReject}`, "APPROVE / REJECT"]
+  if (isPlugTest(night)) return `${s.ready} of ${s.attempted} fixes ready after the kill/restart.`;
+  return `${s.ready} of ${s.attempted} fixes are ready for review.`;
+}
+
+function deckFor(night: NightModel): string {
+  const s = night.summary;
+  const label = isPlugTest(night) ? "Pull-the-plug test" : "Overnight shift";
+  const parts = [
+    `${label} · ${humanDuration(s.durationMs)} unattended · ${s.errors} error${s.errors === 1 ? "" : "s"}.`,
+    `Scanned ${s.scanned} SonarQube issues, attempted ${s.attempted}, opened ${s.prsOpened} PR${s.prsOpened === 1 ? "" : "s"}, merged ${s.merged}.`
   ];
-  return `
-    <section class="panel">
-      <div class="meta-row">
-        <div><span class="meta-label">Logical night</span><strong>${escapeHtml(night.date)}</strong></div>
-        <div><span class="meta-label">Base branch</span><strong>${escapeHtml(night.baseBranch || "—")}</strong></div>
-        <div><span class="meta-label">Real wall-clock span (UTC)</span><strong>${escapeHtml(longTime(s.startedAt))} → ${escapeHtml(longTime(s.endedAt))}</strong></div>
-        <div><span class="meta-label">Duration</span><strong>${escapeHtml(humanDuration(s.durationMs))}</strong></div>
-        <div><span class="meta-label">Stop</span><strong>${escapeHtml(s.stopReason)} · ${s.errors} errors</strong></div>
-        <div><span class="meta-label">Ticks</span><strong>${s.ticks} = ${s.ran} work + ${s.idle} idle heartbeats</strong></div>
-      </div>
-      <div class="metrics">
-        ${metrics
-          .map(
-            ([label, value, note]) => `<div class="metric">
-          <div class="metric-value">${escapeHtml(value)}</div>
-          <div class="metric-label">${escapeHtml(label)}</div>
-          <div class="metric-note">${escapeHtml(note)}</div>
+  if (s.needsAttention > 0) {
+    parts.push(`${s.needsAttention} need${s.needsAttention === 1 ? "s" : ""} a human.`);
+  }
+  return parts.join(" ");
+}
+
+function renderLead(night: NightModel): string {
+  const s = night.summary;
+  const topReady = night.prCards.filter((card) => card.topReady);
+  const quick =
+    topReady.length > 0
+      ? `<div class="quick-prs">
+          <span class="quick-label">${icon("i-star", "icon icon-sm")}Review first</span>
+          ${topReady
+            .map((card) => link(card.prUrl, card.prNumber ? `PR #${card.prNumber}` : "PR", "quick-link", "i-external"))
+            .join("")}
         </div>`
+      : "";
+  const facts: Array<[string, string]> = [
+    ["Start", formatUtcStamp(s.startedAt)],
+    ["End", formatUtcStamp(s.endedAt)],
+    ["Base branch", night.baseBranch || "—"],
+    ["Stop", `${s.stopReason} · ${s.errors} error${s.errors === 1 ? "" : "s"}`]
+  ];
+  return `<header class="lead">
+    <div class="lead-main">
+      <p class="kicker">Tirion fixes · Omega keeps going · SonarQube decides</p>
+      <h1>${escapeHtml(headlineFor(night))}</h1>
+      <p class="deck">${escapeHtml(deckFor(night))}</p>
+      <div class="lead-actions">
+        <a class="btn btn-primary" href="#ready-${escapeHtml(night.date)}"><span>Review ready PRs</span>${icon("i-arrow-down", "icon icon-sm")}</a>
+        ${
+          s.needsAttention > 0
+            ? `<a class="btn btn-ghost" href="#needs-${escapeHtml(night.date)}"><span>Needs a human · ${s.needsAttention}</span>${icon("i-arrow-down", "icon icon-sm")}</a>`
+            : `<span class="all-clear">${icon("i-check", "icon icon-sm")}Nothing needs a human</span>`
+        }
+      </div>
+      ${quick}
+    </div>
+    <aside class="lead-side" aria-label="Shift facts">
+      <div class="stamp" aria-label="${s.merged} merged. The crew never merges.">
+        <span class="stamp-main">Never merges</span>
+        <span class="stamp-sub">${s.merged} merged</span>
+      </div>
+      <dl class="lead-facts">
+        ${facts.map(([key, value]) => `<div><dt>${escapeHtml(key)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}
+      </dl>
+    </aside>
+  </header>`;
+}
+
+function renderGlance(night: NightModel): string {
+  const s = night.summary;
+  const steps: Array<[string, number, string, boolean]> = [
+    ["i-search", s.scanned, "scanned", false],
+    ["i-list", s.planned, "picked", false],
+    ["i-wrench", s.attempted, "attempted", false],
+    ["i-pr", s.prsOpened, "PRs opened", false],
+    ["i-check", s.ready, "ready", true]
+  ];
+  return `<section class="glance" aria-label="Night at a glance">
+    <div class="panel flow-panel">
+      <h2 class="panel-label">Night at a glance</h2>
+      <div class="flow">
+        ${steps
+          .map(
+            ([iconName, num, label, ready], index) =>
+              `${index > 0 ? `<span class="flow-arrow" aria-hidden="true">${icon("i-chevron", "icon")}</span>` : ""}<div class="flow-step${ready ? " is-ready" : ""}">
+                <span class="flow-icon">${icon(iconName, "icon")}</span>
+                <span class="flow-num">${escapeHtml(String(num))}</span>
+                <span class="flow-label">${escapeHtml(label)}</span>
+              </div>`
           )
           .join("")}
       </div>
-    </section>`;
+    </div>
+    <div class="panel ledger-panel">
+      <h2 class="panel-label">Shift ledger</h2>
+      <dl class="ledger">
+        <div><dt>Reviewer</dt><dd><strong>${s.reviewerApprove}</strong> approve · <strong>${s.reviewerReject}</strong> reject</dd></div>
+        <div><dt>Merged</dt><dd><strong>${s.merged}</strong> — never merges</dd></div>
+        <div><dt>Ticks</dt><dd><strong>${s.ticks}</strong> = ${s.ran} work + ${s.idle} idle</dd></div>
+        <div><dt>Errors</dt><dd><strong>${s.errors}</strong></dd></div>
+      </dl>
+    </div>
+  </section>`;
 }
 
 function renderTimeline(night: NightModel): string {
   const rows: string[] = [];
   for (const tick of night.timeline) {
     if (tick.kind === "idle") {
-      rows.push(`<tr class="idle-row"><td>all shift</td><td colspan="6">${escapeHtml(
-        `${tick.idleCount} idle heartbeat ticks across the shift (first at ${shortTime(tick.at)}) — the crew was alive and no issue was due; every heartbeat is in the raw log.`
-      )}</td></tr>`);
+      rows.push(`<tr class="idle-row">
+        <td colspan="7" class="idle-cell">${icon("i-clock", "icon icon-sm")}<span>${escapeHtml(
+          `${tick.idleCount} idle heartbeats collapsed · first at ${shortTime(tick.at)}`
+        )}</span></td>
+      </tr>`);
       continue;
     }
     const resumeBits: string[] = [];
     if (tick.nightResume?.restarted) {
       resumeBits.push(
-        pill(`CRASH RESUME · skipped ${tick.nightResume.skippedFinished} finished · ${tick.nightResume.pending} pending`, "warn")
+        badge(`CRASH RESUME · skipped ${tick.nightResume.skippedFinished} finished · ${tick.nightResume.pending} pending`, "warn", "i-refresh")
       );
-    } else if (tick.nightResume) {
-      resumeBits.push(`<span class="muted small">same-shift skip: ${tick.nightResume.skippedFinished} finished</span>`);
     }
     if (tick.issueResume) {
       resumeBits.push(
-        `<div class="resume-detail"><strong>RESUME ${escapeHtml(tick.issueResume.issueKey)}</strong> from superstep ${tick.issueResume.superstep} · completed: ${escapeHtml(
+        `<div class="resume-detail">${icon("i-refresh", "icon icon-sm")}<span><strong>RESUME ${escapeHtml(
+          tick.issueResume.issueKey
+        )}</strong> from superstep ${tick.issueResume.superstep} · completed: ${escapeHtml(
           tick.issueResume.completed.join(", ")
-        )} · next: ${escapeHtml(tick.issueResume.next.join(", "))}</div>`
+        )} · next: ${escapeHtml(tick.issueResume.next.join(", "))}</span></div>`
       );
     }
-    const verdict = tick.reviewerVerdict
-      ? pill(tick.reviewerVerdict, verdictTone(tick.reviewerVerdict))
+    const reviewer = tick.reviewerVerdict
+      ? badge(tick.reviewerVerdict, verdictTone(tick.reviewerVerdict), verdictIcon(tick.reviewerVerdict))
       : tick.interrupted
-        ? pill("no verdict", "warn")
-        : "";
-    const gate = tick.gateStatus ? escapeHtml(tick.gateStatus) : "—";
-    const sonarAfter = tick.sonarAfter && tick.sonarAfter !== "skipped" ? ` · rule ${escapeHtml(tick.sonarAfter)}` : "";
-    const pr = tick.prUrl ? link(tick.prUrl, tick.prNumber ? `#${tick.prNumber}` : "PR") : "—";
-    const outcome = tick.outcome ? pill(tick.outcomeLabel ?? tick.outcome, outcomeTone(tick.outcome)) : "";
+        ? badge("No verdict", "warn", "i-alert")
+        : `<span class="dash">—</span>`;
+    const gate = tick.gateStatus
+      ? `<strong class="gate-${tick.gateStatus === "OK" ? "ok" : "muted"}">${escapeHtml(tick.gateStatus)}</strong>${
+          tick.sonarAfter && tick.sonarAfter !== "skipped" ? `<span class="sub">Rule ${escapeHtml(tick.sonarAfter)}</span>` : ""
+        }`
+      : `<span class="dash">—</span>`;
+    const pr = tick.prUrl ? link(tick.prUrl, tick.prNumber ? `PR #${tick.prNumber}` : "PR", "inline-link", "i-external") : "";
+    const outcome = tick.outcome
+      ? badge(tick.outcomeLabel ?? tick.outcome, outcomeTone(tick.outcome), outcomeIcon(tick.outcome))
+      : `<span class="dash">—</span>`;
     rows.push(`<tr class="${tick.interrupted ? "interrupted-row" : ""}">
-      <td class="mono">${escapeHtml(shortTime(tick.at))}</td>
-      <td><code>${escapeHtml(tick.issueKey ?? "—")}</code>${tick.planPosition ? ` <span class="muted small">pick ${tick.planPosition}</span>` : ""}</td>
-      <td><strong>${escapeHtml(tick.rule ? shortRule(tick.rule) : "—")}</strong> <span class="muted small">${escapeHtml(tick.file ?? "")}</span></td>
-      <td>${tick.tirionDurationMs !== undefined && tick.tirionDurationMs !== null ? escapeHtml(humanDuration(tick.tirionDurationMs)) : "—"}${tick.characterizeDurationMs ? `<div class="muted small">char ${escapeHtml(humanDuration(tick.characterizeDurationMs))}</div>` : ""}</td>
-      <td>${verdict}</td>
-      <td>${gate}${sonarAfter} · ${pr}</td>
-      <td>${outcome}${resumeBits.length > 0 ? `<div class="resume-bits">${resumeBits.join(" ")}</div>` : ""}</td>
+      <td data-label="Time" class="time-cell">${escapeHtml(shortTime(tick.at))}</td>
+      <td data-label="Issue">
+        <div class="issue-cell">
+          ${tick.planPosition ? `<span class="pick">Pick ${tick.planPosition}</span>` : ""}
+          <code class="key">${escapeHtml(tick.issueKey ?? "—")}</code>
+        </div>
+      </td>
+      <td data-label="Rule / file">
+        <div class="rule-cell">
+          <strong>${escapeHtml(tick.rule ? shortRule(tick.rule) : "—")}</strong>
+          <span class="sub">${escapeHtml(tick.file ?? "")}</span>
+        </div>
+      </td>
+      <td data-label="Tirion" class="num-cell">
+        ${tick.tirionDurationMs !== undefined && tick.tirionDurationMs !== null ? escapeHtml(humanDuration(tick.tirionDurationMs)) : `<span class="dash">—</span>`}
+        ${tick.characterizeDurationMs ? `<span class="sub">Char ${escapeHtml(humanDuration(tick.characterizeDurationMs))}</span>` : ""}
+      </td>
+      <td data-label="Reviewer">${reviewer}</td>
+      <td data-label="Gate / PR"><div class="gate-cell">${gate}${pr}</div></td>
+      <td data-label="Outcome"><div class="outcome-cell">${outcome}${resumeBits.length > 0 ? `<div class="resume-bits">${resumeBits.join("")}</div>` : ""}</div></td>
     </tr>`);
   }
-  return `
-    <section class="panel">
-      <h2>Timeline of work ticks</h2>
-      <p class="section-note">Every tick that touched an issue. Idle heartbeats are collapsed into one row; normal within-shift skips are not crash resumes.</p>
-      <div class="table-wrap">
-        <table class="timeline">
-          <thead><tr><th>Time (UTC)</th><th>Issue</th><th>Rule / file</th><th>Tirion</th><th>Reviewer</th><th>Gate / PR</th><th>Outcome / resume</th></tr></thead>
-          <tbody>${rows.join("")}</tbody>
-        </table>
-      </div>
-    </section>`;
+  return `<section class="section" aria-labelledby="timeline-${escapeHtml(night.date)}">
+    <div class="section-head">
+      <h2 id="timeline-${escapeHtml(night.date)}">Timeline</h2>
+      <span class="section-meta">${night.summary.ran} work ticks${night.summary.idle > 0 ? ` · ${night.summary.idle} idle heartbeats collapsed` : ""}</span>
+    </div>
+    <p class="section-sub">Every tick that touched an issue, in order. Idle heartbeats are folded into one row.</p>
+    <div class="table-wrap">
+      <table class="timeline">
+        <thead><tr><th>Time (UTC)</th><th>Issue</th><th>Rule / file</th><th>Tirion</th><th>Reviewer</th><th>Gate / PR</th><th>Outcome</th></tr></thead>
+        <tbody>${rows.join("")}</tbody>
+      </table>
+    </div>
+  </section>`;
 }
 
 function renderPrCard(card: PrCard): string {
-  const changed = card.changedFiles.map((file) => `<code>${escapeHtml(file)}</code>`).join(" ");
+  const changed = card.changedFiles.map((file) => `<code>${escapeHtml(file)}</code>`).join("");
   const characterization =
     card.characterizationFiles.length > 0
-      ? card.characterizationFiles.map((file) => `<code>${escapeHtml(file)}</code>`).join(" ")
+      ? card.characterizationFiles.map((file) => `<code>${escapeHtml(file)}</code>`).join("")
       : card.characterizationNote
         ? escapeHtml(card.characterizationNote)
-        : "—";
-  return `
-    <article class="card ${card.ready ? "card-ready" : "card-draft"}">
-      <div class="card-head">
-        <div>
-          ${link(card.prUrl, card.prNumber ? `PR #${card.prNumber}` : "Pull request", "pr-link")}
-          ${card.topReady ? pill("Top 3 ready PR", "gold") : ""}
-          ${card.ready ? pill("Ready for review", "ok") : pill("Draft — not ready", "bad")}
-        </div>
-        <div class="mono small">${escapeHtml(card.issueKey)} · ${escapeHtml(card.ruleShort)}</div>
+        : `<span class="dash">—</span>`;
+  const reviewerText =
+    card.reviewerVerdict === "APPROVE" ? "Approved" : card.reviewerReason || card.reviewerText || "No reason recorded";
+  const reviewInput = card.reviewInputChars === null ? "No checkpoint" : `${card.reviewInputChars.toLocaleString("en-US")} chars`;
+  return `<article class="pr-card ${card.ready ? "is-ready" : "is-draft"}">
+    <header class="pr-head">
+      <div class="pr-title">
+        ${link(card.prUrl, card.prNumber ? `PR #${card.prNumber}` : "Pull request", "pr-link", "i-external")}
+        <span class="pr-key"><code>${escapeHtml(card.issueKey)}</code> · ${escapeHtml(card.ruleShort)}</span>
       </div>
-      <h3>${escapeHtml(card.message || card.rule)}</h3>
-      <div class="kv">
-        <div><span class="k">File</span> <code>${escapeHtml(card.file)}</code></div>
-        <div><span class="k">Branch</span> <code>${escapeHtml(card.branch)}</code></div>
-        <div><span class="k">Gate</span> <strong>${escapeHtml(card.gateStatus)}</strong> · <span class="k">Fixed rule</span> ${escapeHtml(card.sonarAfter ?? "not checked")}</div>
-        <div><span class="k">Reviewer</span> ${pill(card.reviewerVerdict, verdictTone(card.reviewerVerdict))} ${escapeHtml(card.reviewerReason || (card.reviewerVerdict === "APPROVE" ? "Approved" : card.reviewerText))}</div>
-        <div><span class="k">Review input</span> ${card.reviewInputChars === null ? "no checkpoint" : `${card.reviewInputChars.toLocaleString("en-US")} chars`} ${card.reviewInputTruncated ? pill("truncated at 12k cap", "bad") : ""}</div>
-        <div><span class="k">Changed files</span> ${card.changedFileCount} ${changed ? `<div class="file-list">${changed}</div>` : ""}</div>
-        <div><span class="k">Characterization tests</span> ${characterization}</div>
-        <div><span class="k">Tirion</span> ${escapeHtml(humanDuration(card.tirionDurationMs))}${card.tirionSessionId ? ` · <code>${escapeHtml(card.tirionSessionId)}</code>` : ""}</div>
-        <div><span class="k">Note</span> ${escapeHtml(card.note)}</div>
+      <div class="badges">
+        ${card.topReady ? badge("Review first", "accent", "i-star") : ""}
+        ${card.ready ? badge("Ready for review", "ok", "i-check") : badge("Draft — not ready", "bad", "i-x")}
       </div>
-      ${card.honestCallout ? `<div class="callout ${card.reviewerVerdict === "REJECT" ? "callout-warn" : ""}">${escapeHtml(card.honestCallout)}</div>` : ""}
-      ${card.tirionSummary ? `<details><summary>Tirion's summary</summary><p>${escapeHtml(card.tirionSummary)}</p></details>` : ""}
-      <details><summary>Full Reviewer reply</summary><p>${escapeHtml(card.reviewerText || "(empty)")}</p></details>
-    </article>`;
+    </header>
+    <h3>${escapeHtml(card.message || card.rule)}</h3>
+    <div class="facts">
+      <div class="fact"><span class="k">File</span><span class="v"><code>${escapeHtml(card.file)}</code></span></div>
+      <div class="fact"><span class="k">Gate</span> <strong>${escapeHtml(card.gateStatus)}</strong> <span class="v"><span class="sep">·</span> <span class="k-inline">Fixed rule</span> ${escapeHtml(card.sonarAfter ?? "not checked")}</span></div>
+      <div class="fact"><span class="k">Reviewer</span><span class="v">${badge(card.reviewerVerdict, verdictTone(card.reviewerVerdict), verdictIcon(card.reviewerVerdict))} <span class="review-text">${escapeHtml(reviewerText)}</span></span></div>
+      <div class="fact"><span class="k">Review input</span><span class="v">${escapeHtml(reviewInput)} ${card.reviewInputTruncated ? badge("truncated at 12k cap", "bad", "i-alert") : ""}</span></div>
+    </div>
+    ${card.honestCallout ? `<div class="callout">${icon("i-alert", "icon")}<span>${escapeHtml(card.honestCallout)}</span></div>` : ""}
+    <details>
+      <summary>${icon("i-chevron", "icon icon-sm")}Files, branch & run notes</summary>
+      <div class="facts more-facts">
+        <div class="fact"><span class="k">Branch</span><span class="v"><code>${escapeHtml(card.branch)}</code></span></div>
+        <div class="fact"><span class="k">Changed files</span><span class="v">${card.changedFileCount}${changed ? `<span class="file-list">${changed}</span>` : ""}</span></div>
+        <div class="fact"><span class="k">Characterization</span><span class="v">${characterization}</span></div>
+        <div class="fact"><span class="k">Tirion</span><span class="v">${escapeHtml(humanDuration(card.tirionDurationMs))}${card.tirionSessionId ? ` · <code>${escapeHtml(card.tirionSessionId)}</code>` : ""}</span></div>
+        <div class="fact"><span class="k">Run note</span><span class="v">${escapeHtml(card.note)}</span></div>
+      </div>
+      ${card.tirionSummary ? `<div class="detail-block"><h4>Tirion summary</h4><p>${escapeHtml(card.tirionSummary)}</p></div>` : ""}
+      <div class="detail-block"><h4>Full Reviewer reply</h4><p>${escapeHtml(card.reviewerText || "(empty)")}</p></div>
+    </details>
+  </article>`;
 }
 
 function renderPrCards(night: NightModel): string {
   if (night.prCards.length === 0) {
-    return `<section class="panel"><h2>Pull requests</h2><p class="section-note">No pull requests were opened in this run.</p></section>`;
-  }
-  return `
-    <section class="panel">
-      <h2>Pull request cards</h2>
-      <p class="section-note">One card per PR opened, in attempt order. Draft PRs stay open for a human and are never marked ready. Top three ready PRs are marked.</p>
-      <div class="cards">${night.prCards.map(renderPrCard).join("")}</div>
+    return `<section class="section" aria-labelledby="ready-${escapeHtml(night.date)}">
+      <div class="section-head"><h2 id="ready-${escapeHtml(night.date)}">Pull requests</h2></div>
+      <div class="empty-state">No pull requests were opened in this run.</div>
     </section>`;
+  }
+  const ordered = [...night.prCards].sort((a, b) => Number(b.ready) - Number(a.ready));
+  return `<section class="section" aria-labelledby="ready-${escapeHtml(night.date)}">
+    <div class="section-head">
+      <h2 id="ready-${escapeHtml(night.date)}">Pull requests</h2>
+      <span class="section-meta">${night.prCards.length} opened · ${night.summary.ready} ready · ${night.summary.draftRefused} rejected drafts</span>
+    </div>
+    <p class="section-sub">Top 3 ready PRs are marked Review first. Draft PRs stay open for a human and are never marked ready.</p>
+    <div class="cards">${ordered.map(renderPrCard).join("")}</div>
+  </section>`;
 }
 
 function renderNeedsHuman(night: NightModel): string {
   if (night.needsHuman.length === 0) {
-    return `<section class="panel"><h2>Needs a human</h2><p class="section-note">Nothing needs a human in this run.</p></section>`;
-  }
-  return `
-    <section class="panel">
-      <h2>Needs a human</h2>
-      <p class="section-note">Every non-fixed outcome with its honest reason, branch, draft PR link if one exists, and a next step.</p>
-      <div class="cards">
-        ${night.needsHuman
-          .map((item) => {
-            const characterization =
-              item.characterizationFiles.length > 0
-                ? item.characterizationFiles.map((file) => `<code>${escapeHtml(file)}</code>`).join(" ")
-                : item.characterizationNote
-                  ? escapeHtml(item.characterizationNote)
-                  : "—";
-            return `<article class="card card-needs">
-              <div class="card-head">
-                <div>${pill(item.outcomeLabel, outcomeTone(item.outcome))} ${item.reviewerVerdict !== "UNKNOWN" ? pill(`Reviewer ${item.reviewerVerdict}`, verdictTone(item.reviewerVerdict)) : ""}</div>
-                <div class="mono small">${escapeHtml(item.issueKey)} · ${escapeHtml(item.ruleShort)}</div>
-              </div>
-              <h3>${escapeHtml(item.message || item.rule)}</h3>
-              <div class="kv">
-                <div><span class="k">File</span> <code>${escapeHtml(item.file)}</code></div>
-                <div><span class="k">Why</span> ${escapeHtml(item.reason)}</div>
-                <div><span class="k">Tests</span> ${escapeHtml(item.testsStatus)} · <span class="k">Gate</span> ${escapeHtml(item.gateStatus)}</div>
-                <div><span class="k">Branch left behind</span> <code>${escapeHtml(item.branch)}</code></div>
-                ${item.draftPrUrl ? `<div><span class="k">Draft PR</span> ${link(item.draftPrUrl, item.draftPrUrl)}</div>` : ""}
-                <div><span class="k">Characterization</span> ${characterization}</div>
-                <div><span class="k">What a person can do</span> ${escapeHtml(item.nextStep)}</div>
-              </div>
-            </article>`;
-          })
-          .join("")}
-      </div>
+    return `<section class="section" aria-labelledby="needs-${escapeHtml(night.date)}">
+      <div class="section-head"><h2 id="needs-${escapeHtml(night.date)}">Needs a human</h2></div>
+      <div class="empty-state">Nothing needs a human in this run.</div>
     </section>`;
+  }
+  return `<section class="section" aria-labelledby="needs-${escapeHtml(night.date)}">
+    <div class="section-head">
+      <h2 id="needs-${escapeHtml(night.date)}">Needs a human</h2>
+      <span class="section-meta">${night.needsHuman.length} open outcome${night.needsHuman.length === 1 ? "" : "s"}</span>
+    </div>
+    <p class="section-sub">Non-fixed outcomes with the honest reason, the branch left behind, and the next step.</p>
+    <div class="cards">
+      ${night.needsHuman
+        .map((item) => {
+          const characterization =
+            item.characterizationFiles.length > 0
+              ? item.characterizationFiles.map((file) => `<code>${escapeHtml(file)}</code>`).join("")
+              : item.characterizationNote
+                ? escapeHtml(item.characterizationNote)
+                : `<span class="dash">—</span>`;
+          return `<article class="need-card tone-${outcomeTone(item.outcome)}">
+            <header class="pr-head">
+              <div class="pr-title">
+                <span class="pr-key"><code>${escapeHtml(item.issueKey)}</code> · ${escapeHtml(item.ruleShort)}</span>
+              </div>
+              <div class="badges">
+                ${badge(item.outcomeLabel, outcomeTone(item.outcome), outcomeIcon(item.outcome))}
+                ${item.reviewerVerdict !== "UNKNOWN" ? badge(`Reviewer ${item.reviewerVerdict}`, verdictTone(item.reviewerVerdict), verdictIcon(item.reviewerVerdict)) : ""}
+              </div>
+            </header>
+            <h3>${escapeHtml(item.message || item.rule)}</h3>
+            <div class="facts">
+              <div class="fact"><span class="k">File</span><span class="v"><code>${escapeHtml(item.file)}</code></span></div>
+              <div class="fact"><span class="k">Why</span><span class="v">${escapeHtml(item.reason)}</span></div>
+              <div class="fact"><span class="k">Tests / gate</span><span class="v">${escapeHtml(item.testsStatus)} · ${escapeHtml(item.gateStatus)}</span></div>
+              ${
+                item.draftPrUrl
+                  ? `<div class="fact"><span class="k">Draft PR</span><span class="v">${link(
+                      item.draftPrUrl,
+                      item.draftPrUrl.replace(/^https?:\/\/github\.com\//, ""),
+                      "inline-link",
+                      "i-external"
+                    )}</span></div>`
+                  : ""
+              }
+            </div>
+            <div class="next-step">
+              <span class="next-label">What a person can do</span>
+              <p>${escapeHtml(item.nextStep)}</p>
+            </div>
+            <details>
+              <summary>${icon("i-chevron", "icon icon-sm")}Branch & characterization</summary>
+              <div class="facts more-facts">
+                <div class="fact"><span class="k">Branch</span><span class="v"><code>${escapeHtml(item.branch)}</code></span></div>
+                <div class="fact"><span class="k">Characterization</span><span class="v">${characterization}</span></div>
+              </div>
+              <div class="detail-block"><h4>Full Reviewer reply</h4><p>${escapeHtml(item.reviewerText || "(empty)")}</p></div>
+            </details>
+          </article>`;
+        })
+        .join("")}
+    </div>
+  </section>`;
 }
 
-function renderResumeStrip(model: DashboardModel): string {
+function renderResumeStrip(night: NightModel): string {
+  const resume = night.resume;
   const cards: string[] = [];
-  for (const night of model.nights) {
-    const resume = night.resume;
-    if (resume.cleanSpan) {
-      const span = resume.cleanSpan;
-      cards.push(`<div class="resume-card">
-        <div class="resume-title">Clean unattended shift · ${escapeHtml(night.date)} · ${escapeHtml(humanDuration(span.durationMs))}</div>
-        <div class="resume-body">
-          <div>${escapeHtml(longTime(span.startedAt))} → ${escapeHtml(longTime(span.endedAt))} · process exited on its own (<code>${escapeHtml(span.reason)}</code>) · ${span.errors} errors.</div>
-          <div>${span.ticks} ticks = ${span.ran} work ticks + ${span.idle} idle heartbeats. ${resume.withinShiftSkips} within-shift ticks skipped finished issues — not crash resumes.</div>
-          <div class="muted small">Finished steps do not repeat.</div>
-        </div>
-      </div>`);
-    }
-    for (const restarted of resume.restarted) {
-      const issueLines = restarted.issueResumes
-        .map(
-          (issue) =>
-            `<li><code>${escapeHtml(issue.issueKey)}</code> resumed at superstep ${issue.superstep} · completed: ${escapeHtml(
-              issue.completed.join(", ")
-            )} · next: ${escapeHtml(issue.next.join(", "))}</li>`
-        )
-        .join("");
-      const repeated =
-        resume.repeatedInFlight.length > 0
-          ? `<div>Repeated in-flight <code>tirion.fix.start</code>: ${resume.repeatedInFlight
-              .map((item) => `<code>${escapeHtml(item.issueKey)}</code> × ${item.fixStarts}`)
-              .join(", ")} — the in-flight step reruns from its checkpoint and is idempotent.</div>`
-          : "";
-      cards.push(`<div class="resume-card resume-card-crash">
-        <div class="resume-title">Pull-the-plug test · logical night ${escapeHtml(night.date)} · restarted after kill</div>
-        <div class="resume-body">
-          <div><strong>RESUME</strong> at ${escapeHtml(longTime(restarted.at))} · <code>night.resume</code> skipped ${restarted.skippedFinished} finished issue(s), ${restarted.pending} pending.</div>
-          ${issueLines ? `<ul>${issueLines}</ul>` : ""}
-          ${repeated}
-          <div class="muted small">Finished steps do not repeat; the in-flight step reruns from its last checkpoint. One result per issue, no duplicate branch or PR.</div>
-        </div>
-      </div>`);
-    }
+  if (resume.cleanSpan) {
+    const span = resume.cleanSpan;
+    cards.push(`<div class="resume-card">
+      <div class="resume-title">${icon("i-moon", "icon")}<span>Clean unattended shift · ${escapeHtml(night.date)} · ${escapeHtml(humanDuration(span.durationMs))}</span></div>
+      <div class="resume-body">
+        <div>${escapeHtml(formatUtcStamp(span.startedAt))} → ${escapeHtml(formatUtcStamp(span.endedAt))} · exited on its own (<code>${escapeHtml(span.reason)}</code>) · ${span.errors} errors.</div>
+        <div>${span.ticks} ticks = ${span.ran} work ticks + ${span.idle} idle heartbeats. ${resume.withinShiftSkips} within-shift ticks skipped finished issues — not crash resumes.</div>
+        <div class="muted">Finished steps do not repeat.</div>
+      </div>
+    </div>`);
+  }
+  for (const restarted of resume.restarted) {
+    const issueLines = restarted.issueResumes
+      .map(
+        (issue) =>
+          `<li><code>${escapeHtml(issue.issueKey)}</code> resumed at superstep ${issue.superstep} · completed: ${escapeHtml(
+            issue.completed.join(", ")
+          )} · next: ${escapeHtml(issue.next.join(", "))}</li>`
+      )
+      .join("");
+    const repeated =
+      resume.repeatedInFlight.length > 0
+        ? `<div>Repeated in-flight <code>tirion.fix.start</code>: ${resume.repeatedInFlight
+            .map((item) => `<code>${escapeHtml(item.issueKey)}</code> × ${item.fixStarts}`)
+            .join(", ")} — reruns from its checkpoint and is idempotent.</div>`
+        : "";
+    cards.push(`<div class="resume-card is-crash">
+      <div class="resume-title">${icon("i-zap", "icon")}<span>Pull-the-plug test · logical night ${escapeHtml(night.date)}</span></div>
+      <div class="resume-body">
+        <div>${badge(`CRASH RESUME · skipped ${restarted.skippedFinished} finished · ${restarted.pending} pending`, "warn", "i-refresh")}</div>
+        <div><strong>RESUME</strong> at ${escapeHtml(formatUtcStamp(restarted.at))} · <code>night.resume</code> skipped ${restarted.skippedFinished} finished issue(s), ${restarted.pending} pending.</div>
+        ${issueLines ? `<ul>${issueLines}</ul>` : ""}
+        ${repeated}
+        <div class="muted">Finished steps do not repeat; the in-flight step reruns from its last checkpoint. One result per issue, no duplicate branch or PR.</div>
+      </div>
+    </div>`);
   }
   if (cards.length === 0) return "";
-  return `
-    <section class="panel">
-      <h2>Resume evidence</h2>
-      <p class="section-note">The clean overnight shift and the separate live pull-the-plug test, kept distinct.</p>
-      <div class="resume-grid">${cards.join("")}</div>
-    </section>`;
+  return `<section class="section" aria-labelledby="resume-${escapeHtml(night.date)}">
+    <div class="section-head">
+      <h2 id="resume-${escapeHtml(night.date)}">Resume evidence</h2>
+      <span class="section-meta">${resume.restarted.length > 0 ? "Pull-the-plug test" : "Clean shift"}</span>
+    </div>
+    <div class="resume-grid">${cards.join("")}</div>
+  </section>`;
 }
 
 function renderCostAndEvidence(night: NightModel): string {
   const links = [
-    link(night.evidence.rawLog, "Raw JSONL log"),
-    link(night.evidence.plan, "plan.json"),
-    link(night.evidence.results, "results/"),
-    link(night.evidence.checkpoints, "checkpoints/"),
-    night.evidence.morningReport ? link(night.evidence.morningReport, "MORNING_REPORT.md") : "",
-    night.evidence.readme ? link(night.evidence.readme, "run README") : "",
-    night.evidence.overnightRun ? link(night.evidence.overnightRun, "overnight run notes") : "",
-    link(night.evidence.plugTest, "plug-test docs")
+    link(night.evidence.rawLog, "Raw JSONL log", "evidence-link", "i-file"),
+    link(night.evidence.plan, "plan.json", "evidence-link", "i-file"),
+    link(night.evidence.results, "results/", "evidence-link", "i-file"),
+    link(night.evidence.checkpoints, "checkpoints/", "evidence-link", "i-file"),
+    night.evidence.morningReport ? link(night.evidence.morningReport, "MORNING_REPORT.md", "evidence-link", "i-file") : "",
+    night.evidence.readme ? link(night.evidence.readme, "Run README", "evidence-link", "i-file") : "",
+    night.evidence.overnightRun ? link(night.evidence.overnightRun, "Overnight run notes", "evidence-link", "i-file") : "",
+    link(night.evidence.plugTest, "Plug-test docs", "evidence-link", "i-file")
   ].filter(Boolean);
-  return `
-    <section class="panel">
-      <h2>Cost and evidence</h2>
-      <div class="cost-grid">
-        <div class="cost-box">
-          <div class="k">Reviewer cost (exact)</div>
-          <div class="cost-value">${escapeHtml(usd(night.reviewerCostUsd))}</div>
-          <div class="muted small">Sum of <code>reviewer.call.usage.providerReportedCost</code> across ${night.reviewerCalls} call(s).</div>
-        </div>
-        ${
-          night.externalSpend
-            ? `<div class="cost-box">
-          <div class="k">External spend (measured outside the log)</div>
-          <div class="cost-value">~$${escapeHtml(night.externalSpend.amountUsd.toFixed(3))}</div>
-          <div class="muted small">${escapeHtml(night.externalSpend.label)} Source: ${link(night.externalSpend.sourceUrl, night.externalSpend.source)}</div>
-        </div>`
-            : ""
-        }
+  const perReady =
+    night.externalSpend && night.summary.ready > 0
+      ? `≈ $${(night.externalSpend.amountUsd / night.summary.ready).toFixed(3)} per ready PR.`
+      : "";
+  return `<section class="section" aria-labelledby="cost-${escapeHtml(night.date)}">
+    <div class="section-head">
+      <h2 id="cost-${escapeHtml(night.date)}">Cost & evidence</h2>
+    </div>
+    <div class="cost-grid">
+      <div class="cost-box">
+        <div class="cost-label">Reviewer cost (exact)</div>
+        <div class="cost-value">${escapeHtml(usd(night.reviewerCostUsd))}</div>
+        <div class="cost-note">Sum of <code>reviewer.call.usage.providerReportedCost</code> across ${night.reviewerCalls} call(s).</div>
       </div>
-      <div class="evidence-links">${links.join(" ")}</div>
-    </section>`;
+      ${
+        night.externalSpend
+          ? `<div class="cost-box">
+        <div class="cost-label">External spend (measured outside the log)</div>
+        <div class="cost-value">~$${escapeHtml(night.externalSpend.amountUsd.toFixed(3))}</div>
+        <div class="cost-note">${escapeHtml(night.externalSpend.label)} Source: ${link(
+          night.externalSpend.sourceUrl,
+          night.externalSpend.source,
+          "inline-link",
+          "i-external"
+        )}${perReady ? ` ${escapeHtml(perReady)}` : ""}</div>
+      </div>`
+          : ""
+      }
+    </div>
+    <div class="evidence-links">${links.join("")}</div>
+  </section>`;
 }
 
 function renderNightPanel(night: NightModel, active: boolean): string {
-  return `<section class="night-panel" data-night-panel="${escapeHtml(night.date)}"${active ? "" : " hidden"}>
-    ${renderSummary(night)}
-    ${renderTimeline(night)}
+  return `<section class="night-panel" id="panel-${escapeHtml(night.date)}" role="tabpanel" aria-labelledby="tab-${escapeHtml(
+    night.date
+  )}" data-night-panel="${escapeHtml(night.date)}"${active ? "" : " hidden"}>
+    ${renderLead(night)}
+    ${renderGlance(night)}
     ${renderPrCards(night)}
     ${renderNeedsHuman(night)}
+    ${renderTimeline(night)}
+    ${renderResumeStrip(night)}
     ${renderCostAndEvidence(night)}
   </section>`;
 }
 
+const SVG_SPRITE = `<svg class="svg-sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.8 2.4 17.4A2 2 0 0 0 4.1 20h15.8a2 2 0 0 0 1.7-2.6L13.7 3.8a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4L4 9"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0 0 14.6 4L20 15"/><path d="M20 20v-5h-5"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="M14 3v5h5"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9L12 3Z"/></symbol>
+  <symbol id="i-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m6 13 6 6 6-6"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h12"/><path d="M8 12h12"/><path d="M8 18h12"/><path d="M4 6h.01"/><path d="M4 12h.01"/><path d="M4 18h.01"/></symbol>
+  <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.8 2.8-2.2-2.2 2.8-2.8Z"/></symbol>
+  <symbol id="i-pr" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7"/><path d="M18 10.5c0 4-4 4.5-7.5 5"/><path d="m14.5 5.5 2 2.5-2 2.5"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.4 3 8.2 7 10 4-1.8 7-5.6 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></symbol>
+</svg>`;
+
+const DASHBOARD_CSS = `
+:root {
+  color-scheme: light;
+  --paper: #f4f0e8;
+  --surface: #fffdf9;
+  --surface-2: #f8f4ec;
+  --ink: #1c1917;
+  --ink-2: #3f3a34;
+  --muted: #6a6258;
+  --faint: #978e81;
+  --line: #e2dccf;
+  --line-strong: #cbc3b3;
+  --accent: #1d4ed8;
+  --accent-ink: #1e3a8a;
+  --accent-soft: #e9eefb;
+  --accent-line: #c7d5f7;
+  --ok: #166534;
+  --ok-bg: #e8f3ea;
+  --ok-line: #c2dfc9;
+  --bad: #b42318;
+  --bad-bg: #fbeceb;
+  --bad-line: #f0c6c1;
+  --warn: #92400e;
+  --warn-bg: #fbf1d9;
+  --warn-line: #ead29a;
+  --neutral-bg: #eee9df;
+  --neutral-ink: #44403c;
+  --shadow: 0 1px 2px rgba(28, 25, 23, 0.04), 0 10px 28px rgba(28, 25, 23, 0.05);
+  --radius: 12px;
+  --radius-sm: 8px;
+  --font-display: ui-serif, "New York", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { background: var(--paper); scroll-behavior: smooth; }
+body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--font-sans); font-size: 16px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+a { color: var(--accent-ink); text-decoration: none; }
+a:hover { text-decoration: underline; text-underline-offset: 2px; }
+button { font: inherit; }
+code { font-family: var(--font-mono); font-size: 14px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; overflow-wrap: anywhere; }
+strong { font-weight: 700; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.svg-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.icon { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.icon-sm { width: 15px; height: 15px; }
+.skip-link { position: absolute; left: -9999px; top: 8px; z-index: 20; background: var(--ink); color: var(--surface); padding: 10px 14px; border-radius: 8px; font-size: 15px; font-weight: 600; }
+.skip-link:focus { left: 16px; }
+.page { max-width: 1200px; margin: 0 auto; padding: 24px 28px 40px; }
+.masthead { border-bottom: 2px solid var(--ink); padding-bottom: 16px; }
+.masthead-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.brand-mark { width: 42px; height: 42px; border-radius: 11px; background: var(--ink); color: #fffdf9; display: grid; place-items: center; flex: none; }
+.brand-mark .icon { width: 22px; height: 22px; }
+.brand-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.brand-name { font-family: var(--font-display); font-size: 24px; font-weight: 700; line-height: 1.05; letter-spacing: -0.01em; }
+.brand-sub { font-size: 14px; font-weight: 650; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.top-links { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+.top-link { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; color: var(--ink-2); font-size: 15px; font-weight: 600; border-bottom: 1px solid transparent; }
+.top-link:hover { color: var(--ink); border-bottom-color: var(--ink); text-decoration: none; }
+.top-link .icon { color: var(--muted); }
+.tabs-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 20px; }
+.night-switcher { display: inline-flex; gap: 4px; padding: 4px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 11px; }
+.night-tab { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 0 15px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); font-size: 15px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.night-tab:hover { color: var(--ink); }
+.night-tab[aria-selected="true"] { background: var(--surface); color: var(--ink); border-color: var(--line-strong); box-shadow: 0 1px 2px rgba(28, 25, 23, 0.06); }
+.tabs-meta { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 14px; }
+.tabs-meta code { font-size: 14px; }
+.night-panel { padding-top: 28px; }
+.lead { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 40px; align-items: start; padding-bottom: 28px; border-bottom: 1px solid var(--line); }
+.kicker { margin: 0 0 12px; color: var(--muted); font-size: 14px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; }
+.lead h1 { margin: 0; max-width: 17ch; font-family: var(--font-display); font-size: clamp(38px, 5.2vw, 60px); line-height: 1.03; font-weight: 700; letter-spacing: -0.025em; }
+.deck { margin: 18px 0 0; max-width: 64ch; font-size: 18px; line-height: 1.55; color: var(--ink-2); }
+.lead-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 22px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: 9px; font-size: 15px; font-weight: 650; }
+.btn:hover { text-decoration: none; }
+.btn-primary { background: var(--ink); color: #fffdf9; }
+.btn-primary:hover { background: #000; }
+.btn-ghost { background: var(--surface); color: var(--ink); border-color: var(--line-strong); }
+.btn-ghost:hover { border-color: var(--ink); }
+.all-clear { display: inline-flex; align-items: center; gap: 7px; color: var(--ok); font-size: 15px; font-weight: 600; }
+.quick-prs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+.quick-label { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 14px; font-weight: 600; margin-right: 2px; }
+.quick-label .icon { color: #b45309; }
+.quick-link { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--ink); font-size: 14px; font-weight: 650; }
+.quick-link:hover { border-color: var(--ink); text-decoration: none; }
+.quick-link .icon { color: var(--muted); }
+.lead-side { display: flex; flex-direction: column; align-items: flex-start; gap: 20px; }
+.stamp { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 16px 9px; border: 2px solid var(--bad); border-radius: 8px; color: var(--bad); transform: rotate(-2deg); background: var(--surface); }
+.stamp-main { font-family: var(--font-display); font-size: 20px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.1; }
+.stamp-sub { font-size: 14px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+.lead-facts { margin: 0; display: flex; flex-direction: column; gap: 12px; width: 100%; }
+.lead-facts div { display: flex; flex-direction: column; gap: 2px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.lead-facts div:last-child { border-bottom: 0; padding-bottom: 0; }
+.lead-facts dt { color: var(--muted); font-size: 14px; font-weight: 600; }
+.lead-facts dd { margin: 0; font-size: 15px; font-weight: 550; color: var(--ink); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.glance { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr); gap: 18px; margin-top: 28px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; box-shadow: var(--shadow); min-width: 0; }
+.panel-label { margin: 0 0 16px; color: var(--muted); font-family: var(--font-sans); font-size: 14px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; }
+.flow { display: flex; align-items: center; gap: 6px; }
+.flow-step { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; flex: 1 1 0; min-width: 0; }
+.flow-icon { color: var(--muted); display: grid; place-items: center; margin-bottom: 4px; }
+.flow-num { font-family: var(--font-display); font-size: 36px; line-height: 1; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.flow-label { font-size: 15px; color: var(--muted); font-weight: 550; }
+.flow-step.is-ready .flow-num, .flow-step.is-ready .flow-icon { color: var(--ok); }
+.flow-arrow { color: var(--line-strong); flex: none; margin-top: 10px; }
+.flow-arrow .icon { width: 20px; height: 20px; }
+.ledger { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.ledger div { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.ledger div:last-child { border-bottom: 0; padding-bottom: 0; }
+.ledger dt { color: var(--muted); font-size: 14px; font-weight: 600; }
+.ledger dd { margin: 0; font-size: 15px; color: var(--ink-2); text-align: right; font-variant-numeric: tabular-nums; }
+.ledger strong { color: var(--ink); }
+.section { margin-top: 44px; }
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 6px; }
+.section-head h2 { margin: 0; font-family: var(--font-display); font-size: 30px; line-height: 1.15; font-weight: 700; letter-spacing: -0.015em; }
+.section-meta { color: var(--muted); font-size: 15px; font-variant-numeric: tabular-nums; }
+.section-sub { margin: 0 0 18px; color: var(--muted); font-size: 15px; line-height: 1.5; max-width: 82ch; }
+.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+.pr-card, .need-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow); min-width: 0; }
+.pr-card.is-ready { border-top: 4px solid var(--ok); }
+.pr-card.is-draft { border-top: 4px solid var(--bad); }
+.need-card.tone-bad { border-top: 4px solid var(--bad); }
+.need-card.tone-warn { border-top: 4px solid #c47a12; }
+.need-card.tone-neutral { border-top: 4px solid var(--line-strong); }
+.pr-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.pr-title { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.pr-link { display: inline-flex; align-items: center; gap: 6px; font-size: 20px; line-height: 1.2; font-weight: 750; letter-spacing: -0.01em; color: var(--accent-ink); }
+.pr-link:hover { color: var(--accent); }
+.pr-key { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.pr-key code { font-size: 14px; }
+.badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; max-width: 100%; }
+.pr-card h3, .need-card h3 { margin: 14px 0; font-size: 17px; line-height: 1.45; font-weight: 650; letter-spacing: -0.005em; }
+.badge { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; max-width: 100%; padding: 3px 10px; border: 1px solid transparent; border-radius: 999px; font-size: 14px; line-height: 1.25; font-weight: 650; white-space: normal; text-align: left; }
+.badge > span { min-width: 0; }
+.badge .icon { width: 15px; height: 15px; }
+.badge-ok { background: var(--ok-bg); color: var(--ok); border-color: var(--ok-line); }
+.badge-bad { background: var(--bad-bg); color: var(--bad); border-color: var(--bad-line); }
+.badge-warn { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-line); }
+.badge-neutral { background: var(--neutral-bg); color: var(--neutral-ink); border-color: var(--line); }
+.badge-accent { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent-line); }
+.facts { display: flex; flex-direction: column; gap: 9px; }
+.fact { display: flex; align-items: flex-start; gap: 12px; font-size: 15px; line-height: 1.5; }
+.fact > .k:first-child { flex: 0 0 118px; color: var(--muted); }
+.fact .k, .k-inline { color: var(--muted); }
+.fact > .v { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.fact .sep { color: var(--faint); }
+.fact code { font-size: 14px; }
+.review-text { color: var(--ink-2); }
+.file-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.more-facts { margin-top: 12px; }
+.callout { display: flex; align-items: flex-start; gap: 10px; margin-top: 16px; padding: 12px 14px; border: 1px solid var(--warn-line); border-radius: var(--radius-sm); background: var(--warn-bg); color: var(--warn); font-size: 15px; line-height: 1.5; font-weight: 500; }
+.callout .icon { margin-top: 2px; }
+.next-step { margin-top: 16px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--line); }
+.next-label { display: block; color: var(--muted); font-size: 14px; font-weight: 650; margin-bottom: 3px; }
+.next-step p { margin: 0; font-size: 15px; line-height: 1.5; color: var(--ink-2); }
+details { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 15px; }
+summary { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--ink-2); font-weight: 600; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary:hover { color: var(--accent-ink); }
+details[open] summary .icon { transform: rotate(90deg); }
+summary .icon { transition: transform 120ms ease; }
+.detail-block { margin-top: 14px; }
+.detail-block h4 { margin: 0 0 4px; font-size: 14px; font-weight: 650; color: var(--muted); }
+.detail-block p { margin: 0; font-size: 15px; line-height: 1.55; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.empty-state { border: 1px dashed var(--line-strong); border-radius: var(--radius); padding: 20px; color: var(--muted); font-size: 15px; background: var(--surface); }
+.table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+table.timeline { width: 100%; border-collapse: collapse; font-size: 15px; }
+.timeline th { text-align: left; padding: 12px; background: var(--surface-2); color: var(--muted); font-size: 14px; font-weight: 650; white-space: nowrap; border-bottom: 1px solid var(--line); }
+.timeline td { padding: 14px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.timeline tr:last-child td { border-bottom: 0; }
+.timeline .time-cell { white-space: nowrap; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.timeline .num-cell { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.idle-row td { background: var(--surface-2); color: var(--muted); }
+.idle-cell { font-size: 15px; }
+.idle-cell .icon { vertical-align: -3px; margin-right: 8px; }
+.interrupted-row td { background: #fffaf0; }
+.issue-cell, .rule-cell, .gate-cell, .outcome-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.pick { color: var(--muted); font-size: 14px; font-weight: 600; }
+.key { color: var(--ink); font-size: 14px; background: transparent; border: 0; padding: 0; white-space: nowrap; }
+.rule-cell strong { font-weight: 650; }
+.sub { color: var(--muted); font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.gate-ok { color: var(--ok); }
+.gate-muted { color: var(--muted); }
+.dash { color: var(--faint); }
+.muted { color: var(--muted); }
+.inline-link { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; font-size: 14px; }
+.resume-bits { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 2px; }
+.resume-detail { display: flex; align-items: flex-start; gap: 6px; color: var(--warn); font-size: 14px; line-height: 1.45; }
+.resume-detail .icon { margin-top: 2px; }
+.resume-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
+.resume-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow); min-width: 0; }
+.resume-card.is-crash { border-left: 4px solid var(--warn); }
+.resume-title { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; font-size: 17px; line-height: 1.35; font-weight: 700; }
+.resume-title .icon { color: var(--muted); }
+.resume-body { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; color: var(--ink-2); font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
+.resume-body ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 5px; }
+.cost-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-bottom: 18px; }
+.cost-box { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow); min-width: 0; }
+.cost-label { color: var(--muted); font-size: 14px; font-weight: 650; }
+.cost-value { margin: 6px 0; font-family: var(--font-display); font-size: 38px; line-height: 1.05; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.cost-note { color: var(--muted); font-size: 15px; line-height: 1.5; }
+.cost-note code { font-size: 14px; }
+.evidence-links { display: flex; flex-wrap: wrap; gap: 10px; }
+.evidence-link { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--surface); color: var(--ink-2); font-size: 15px; font-weight: 600; }
+.evidence-link:hover { border-color: var(--ink); color: var(--ink); text-decoration: none; }
+.evidence-link .icon { color: var(--muted); }
+.footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line-strong); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; color: var(--muted); font-size: 14px; }
+.footer code { font-size: 14px; }
+[hidden] { display: none !important; }
+@media (max-width: 960px) {
+  .lead { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .lead-side { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 20px; }
+  .lead-facts { flex: 1 1 320px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; width: auto; }
+  .lead-facts div { padding-bottom: 0; border-bottom: 0; }
+  .glance { grid-template-columns: minmax(0, 1fr); }
+  .cards, .resume-grid, .cost-grid { grid-template-columns: minmax(0, 1fr); }
+  .table-wrap { border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
+  table.timeline, .timeline tbody, .timeline tr, .timeline td { display: block; width: 100%; }
+  .timeline thead { display: none; }
+  .timeline tr { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 10px; box-shadow: var(--shadow); }
+  .timeline tr:last-child { margin-bottom: 0; }
+  .timeline td { border: 0; padding: 4px 0; display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 10px; align-items: start; }
+  .timeline td::before { content: attr(data-label); color: var(--muted); font-size: 14px; font-weight: 600; }
+  .timeline td[colspan] { display: flex; align-items: center; gap: 8px; }
+  .timeline td[colspan] .icon { vertical-align: 0; margin-right: 0; }
+  .timeline td[colspan]::before { display: none; }
+  .timeline tr.idle-row { background: var(--surface-2); box-shadow: none; }
+  .interrupted-row td { background: transparent; }
+}
+@media (max-width: 760px) {
+  .page { padding: 18px 16px 32px; }
+  .brand-name { font-size: 21px; }
+  .top-links { gap: 16px; }
+  .tabs-row { align-items: stretch; }
+  .night-switcher { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .night-tab { white-space: normal; padding: 6px 10px; }
+  .tabs-meta { display: none; }
+  .night-panel { padding-top: 22px; }
+  .lead { padding-bottom: 22px; }
+  .lead h1 { font-size: clamp(32px, 10vw, 42px); max-width: none; }
+  .deck { font-size: 17px; }
+  .lead-side { align-items: flex-start; }
+  .stamp { transform: none; }
+  .lead-facts { grid-template-columns: minmax(0, 1fr); }
+  .panel { padding: 16px; }
+  .flow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .flow-step { flex: none; }
+  .flow-step.is-ready { grid-column: 1 / -1; }
+  .flow-arrow { display: none; }
+  .section { margin-top: 36px; }
+  .section-head h2 { font-size: 26px; }
+  .pr-card, .need-card, .resume-card, .cost-box { padding: 16px; }
+  .fact > .k:first-child { flex-basis: 104px; }
+}
+@media (max-width: 460px) {
+  .masthead-bar { align-items: flex-start; }
+  .lead-actions { align-items: stretch; flex-direction: column; }
+  .btn { width: 100%; }
+  .lead-facts { grid-template-columns: minmax(0, 1fr); }
+  .flow-num { font-size: 32px; }
+  .fact > .k:first-child { flex-basis: 92px; }
+  .fact { gap: 10px; }
+  .timeline td { grid-template-columns: 96px minmax(0, 1fr); }
+  .footer { flex-direction: column; align-items: flex-start; }
+}
+@media print {
+  :root { --paper: #fff; --surface: #fff; --surface-2: #f7f7f7; --shadow: none; }
+  body { background: #fff; }
+  .skip-link, .tabs-row, .lead-actions, .quick-prs, .top-links { display: none !important; }
+  .night-panel[hidden] { display: none !important; }
+  .pr-card, .need-card, .resume-card, .cost-box, .panel { box-shadow: none; break-inside: avoid; }
+  details { display: block; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  summary .icon { transition: none; }
+}
+`;
+
 export function renderDashboardHtml(model: DashboardModel): string {
   const tabs =
     model.nights.length > 1
-      ? `<nav class="night-switcher" aria-label="Night switcher">${model.nights
-          .map(
-            (night) =>
-              `<button type="button" class="night-tab${night.date === model.defaultDate ? " active" : ""}" data-night-tab="${escapeHtml(
-                night.date
-              )}" aria-selected="${night.date === model.defaultDate ? "true" : "false"}">${escapeHtml(night.date)}${
-                night.date === "2026-12-22" ? " · plug test" : night.date === "2026-12-21" ? " · 6.5 h shift" : ""
-              }</button>`
-          )
+      ? `<nav class="night-switcher" role="tablist" aria-label="Night switcher">${model.nights
+          .map((night) => {
+            const active = night.date === model.defaultDate;
+            return `<button type="button" role="tab" id="tab-${escapeHtml(night.date)}" class="night-tab${
+              active ? " active" : ""
+            }" data-night-tab="${escapeHtml(night.date)}" aria-controls="panel-${escapeHtml(night.date)}" aria-selected="${
+              active ? "true" : "false"
+            }" tabindex="${active ? "0" : "-1"}">${icon(isPlugTest(night) ? "i-zap" : "i-moon", "icon icon-sm")}<span>${escapeHtml(
+              tabLabel(night)
+            )}</span></button>`;
+          })
           .join("")}</nav>`
       : "";
   const panels = model.nights.map((night) => renderNightPanel(night, night.date === model.defaultDate)).join("");
@@ -1256,21 +1747,46 @@ export function renderDashboardHtml(model: DashboardModel): string {
     model.nights.length > 1
       ? `<script>
 (function () {
-  var tabs = document.querySelectorAll("[data-night-tab]");
-  var panels = document.querySelectorAll("[data-night-panel]");
+  var tabs = Array.prototype.slice.call(document.querySelectorAll("[data-night-tab]"));
+  var panels = Array.prototype.slice.call(document.querySelectorAll("[data-night-panel]"));
+  if (!tabs.length) return;
+  function activate(date, focus) {
+    for (var t = 0; t < tabs.length; t += 1) {
+      var isActive = tabs[t].getAttribute("data-night-tab") === date;
+      tabs[t].classList.toggle("active", isActive);
+      tabs[t].setAttribute("aria-selected", isActive ? "true" : "false");
+      tabs[t].setAttribute("tabindex", isActive ? "0" : "-1");
+      if (isActive && focus) tabs[t].focus();
+    }
+    for (var p = 0; p < panels.length; p += 1) {
+      panels[p].hidden = panels[p].getAttribute("data-night-panel") !== date;
+    }
+  }
+  function select(date, focus) {
+    activate(date, focus);
+    if (window.history && history.replaceState) history.replaceState(null, "", "#" + date);
+  }
   for (var i = 0; i < tabs.length; i += 1) {
     tabs[i].addEventListener("click", function (event) {
-      var date = event.currentTarget.getAttribute("data-night-tab");
-      for (var t = 0; t < tabs.length; t += 1) {
-        var active = tabs[t] === event.currentTarget;
-        tabs[t].classList.toggle("active", active);
-        tabs[t].setAttribute("aria-selected", active ? "true" : "false");
-      }
-      for (var p = 0; p < panels.length; p += 1) {
-        panels[p].hidden = panels[p].getAttribute("data-night-panel") !== date;
-      }
+      select(event.currentTarget.getAttribute("data-night-tab"), false);
+    });
+    tabs[i].addEventListener("keydown", function (event) {
+      var key = event.key;
+      if (key !== "ArrowLeft" && key !== "ArrowRight" && key !== "Home" && key !== "End") return;
+      event.preventDefault();
+      var current = tabs.indexOf(event.currentTarget);
+      var next = key === "Home" ? 0 : key === "End" ? tabs.length - 1 : key === "ArrowRight" ? (current + 1) % tabs.length : (current - 1 + tabs.length) % tabs.length;
+      select(tabs[next].getAttribute("data-night-tab"), true);
     });
   }
+  var hash = (window.location.hash || "").replace(/^#/, "");
+  var initial = tabs.filter(function (tab) { return tab.getAttribute("data-night-tab") === hash; })[0];
+  if (initial) activate(initial.getAttribute("data-night-tab"), false);
+  window.addEventListener("hashchange", function () {
+    var nextHash = (window.location.hash || "").replace(/^#/, "");
+    var target = tabs.filter(function (tab) { return tab.getAttribute("data-night-tab") === nextHash; })[0];
+    if (target) activate(target.getAttribute("data-night-tab"), false);
+  });
 })();
 </script>`
       : "";
@@ -1281,98 +1797,39 @@ export function renderDashboardHtml(model: DashboardModel): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Night Shift Crew morning dashboard: overnight SonarQube fixes, PRs, Reviewer verdicts, quality gates, resume evidence and cost.">
 <title>Night Shift Crew — Morning Dashboard</title>
-<style>
-:root { color-scheme: dark; --bg:#080d1a; --panel:#101a30; --panel2:#0d1628; --border:#24324f; --text:#e8eefc; --muted:#91a3c4; --ok:#3ddc97; --bad:#ff6b7a; --warn:#ffc857; --gold:#ffd166; --accent:#6ea8ff; }
-* { box-sizing: border-box; }
-body { margin:0; background:radial-gradient(1200px 600px at 15% -10%, #16264a 0%, var(--bg) 60%); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; line-height:1.5; }
-a { color:var(--accent); text-decoration:none; }
-a:hover { text-decoration:underline; }
-code, .mono { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:0.88em; }
-.wrap { max-width:1180px; margin:0 auto; padding:28px 20px 60px; min-width:0; }
-header.top { display:flex; flex-wrap:wrap; gap:16px; align-items:flex-end; justify-content:space-between; margin-bottom:18px; }
-.brand h1 { margin:0; font-size:clamp(26px,4vw,40px); letter-spacing:-0.02em; }
-.brand p { margin:6px 0 0; color:var(--muted); }
-.brand .tag { color:var(--gold); font-weight:600; }
-.top-links { display:flex; gap:14px; flex-wrap:wrap; font-size:14px; }
-.night-switcher { display:flex; gap:8px; flex-wrap:wrap; margin:14px 0 18px; }
-.night-tab { background:var(--panel2); color:var(--muted); border:1px solid var(--border); border-radius:999px; padding:8px 14px; font-size:14px; cursor:pointer; }
-.night-tab.active { color:#08101f; background:var(--accent); border-color:var(--accent); font-weight:700; }
-.panel { background:linear-gradient(180deg, rgba(18,30,56,0.92), rgba(13,22,40,0.92)); border:1px solid var(--border); border-radius:16px; padding:20px; margin:16px 0; box-shadow:0 10px 30px rgba(0,0,0,0.18); min-width:0; }
-h2 { margin:0 0 6px; font-size:20px; }
-h3 { margin:8px 0 12px; font-size:16px; line-height:1.35; }
-.section-note { margin:0 0 14px; color:var(--muted); font-size:14px; }
-.meta-row { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); gap:10px 18px; padding-bottom:14px; border-bottom:1px solid var(--border); margin-bottom:16px; font-size:13px; }
-.meta-label { display:block; color:var(--muted); text-transform:uppercase; letter-spacing:0.06em; font-size:11px; margin-bottom:2px; }
-.metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr)); gap:12px; }
-.metric { background:var(--panel2); border:1px solid var(--border); border-radius:12px; padding:14px; }
-.metric-value { font-size:30px; font-weight:800; letter-spacing:-0.02em; }
-.metric-label { font-weight:700; margin-top:2px; }
-.metric-note { color:var(--muted); font-size:12px; margin-top:4px; }
-.table-wrap { overflow-x:auto; }
-table.timeline { width:100%; border-collapse:collapse; font-size:13px; }
-.timeline th { text-align:left; color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:0.05em; border-bottom:1px solid var(--border); padding:8px 10px; white-space:nowrap; }
-.timeline td { vertical-align:top; border-bottom:1px solid rgba(36,50,79,0.6); padding:9px 10px; }
-.timeline tr:last-child td { border-bottom:none; }
-.idle-row td { color:var(--muted); font-style:italic; background:rgba(13,22,40,0.5); }
-.interrupted-row td { background:rgba(255,200,87,0.05); }
-.resume-bits { margin-top:5px; display:flex; flex-direction:column; gap:4px; }
-.resume-detail { font-size:12px; color:var(--warn); }
-.pill { display:inline-block; border-radius:999px; padding:2px 8px; font-size:11px; font-weight:700; border:1px solid var(--border); margin:1px 4px 1px 0; white-space:nowrap; }
-.pill-ok { color:#062316; background:var(--ok); border-color:var(--ok); }
-.pill-bad { color:#2b060b; background:var(--bad); border-color:var(--bad); }
-.pill-warn { color:#2a1d00; background:var(--warn); border-color:var(--warn); }
-.pill-gold { color:#2a1d00; background:var(--gold); border-color:var(--gold); }
-.pill-muted, .pill-neutral { color:var(--text); background:var(--panel2); }
-.cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:14px; }
-.card { background:var(--panel2); border:1px solid var(--border); border-radius:14px; padding:16px; }
-.card-ready { border-top:3px solid var(--ok); }
-.card-draft, .card-needs { border-top:3px solid var(--bad); }
-.card-head { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; align-items:center; }
-.pr-link { font-size:18px; font-weight:800; margin-right:6px; }
-.kv { display:flex; flex-direction:column; gap:6px; font-size:13px; }
-.k { color:var(--muted); }
-.small { font-size:12px; }
-.muted { color:var(--muted); }
-.file-list { margin-top:3px; display:flex; gap:6px; flex-wrap:wrap; }
-.kv code, .timeline code, .resume-card code { overflow-wrap:anywhere; }
-.callout { margin-top:12px; padding:10px 12px; border-radius:10px; background:rgba(110,168,255,0.1); border:1px solid rgba(110,168,255,0.35); font-size:13px; }
-.callout-warn { background:rgba(255,107,122,0.1); border-color:rgba(255,107,122,0.45); }
-details { margin-top:10px; font-size:13px; }
-summary { cursor:pointer; color:var(--accent); }
-details p { margin:8px 0 0; color:var(--muted); white-space:pre-wrap; }
-.resume-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:14px; }
-.resume-card { background:var(--panel2); border:1px solid var(--border); border-radius:14px; padding:16px; font-size:13px; }
-.resume-card-crash { border-left:4px solid var(--warn); }
-.resume-title { font-weight:800; margin-bottom:8px; }
-.resume-body { display:flex; flex-direction:column; gap:6px; }
-.resume-body ul { margin:4px 0; padding-left:18px; }
-.cost-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr)); gap:14px; margin-bottom:14px; }
-.cost-box { background:var(--panel2); border:1px solid var(--border); border-radius:12px; padding:14px; }
-.cost-value { font-size:26px; font-weight:800; margin:3px 0; }
-.evidence-links { display:flex; flex-wrap:wrap; gap:10px 16px; font-size:14px; }
-footer { color:var(--muted); font-size:12px; text-align:center; margin-top:24px; }
-[hidden] { display:none !important; }
-@media (max-width:640px) { .wrap { padding:18px 12px 40px; } .panel { padding:14px; } }
-</style>
+<style>${DASHBOARD_CSS}</style>
 </head>
 <body>
-<div class="wrap">
-<header class="top">
-  <div class="brand">
-    <h1>Night Shift Crew — Morning Dashboard</h1>
-    <p><span class="tag">Tirion fixes. Omega keeps going. SonarQube decides.</span> A static one-page report from the committed run artifacts.</p>
+<a class="skip-link" href="#main">Skip to report</a>
+${SVG_SPRITE}
+<div class="page">
+  <header class="masthead">
+    <div class="masthead-bar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">${icon("i-moon")}</span>
+        <div class="brand-text">
+          <span class="brand-name">Night Shift Crew</span>
+          <span class="brand-sub">Morning report</span>
+        </div>
+      </div>
+      <nav class="top-links" aria-label="Links">
+        ${link(model.repoUrl, "Repository", "top-link", "i-external")}
+        ${link(DEFAULT_SONAR_URL, "SonarQube", "top-link", "i-external")}
+        ${link(`${model.repoUrl}/blob/main/runs/README.md`, "Evidence", "top-link", "i-file")}
+      </nav>
+    </div>
+  </header>
+  <div class="tabs-row">
+    ${tabs}
+    <span class="tabs-meta">${icon("i-shield", "icon icon-sm")}Read-only · generated from <code>runs/</code></span>
   </div>
-  <div class="top-links">
-    ${link(`${model.repoUrl}`, model.repoName, "repo-link")}
-    ${link(`${model.repoUrl}/blob/main/runs/README.md`, "runs/ evidence")}
-  </div>
-</header>
-${tabs}
-${panels}
-${renderResumeStrip(model)}
-<footer>
-  Deterministic static HTML generated from <code>runs/</code> by <code>npm run dashboard</code>. No LLM, no server, no external CDN, no secrets, no private paths. The crew never merges.
-</footer>
+  <main id="main">
+    ${panels}
+  </main>
+  <footer class="footer">
+    <span>Deterministic static HTML generated from <code>runs/</code> · offline · no secrets or private paths</span>
+    <span>The crew never merges.</span>
+  </footer>
 </div>
 ${switcherScript}
 </body>

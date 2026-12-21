@@ -681,6 +681,10 @@ describe("dashboard model and HTML", () => {
     expect(html).toContain("truncated at 12k cap");
     expect(html).toContain("Gate</span> <strong>OK</strong>");
     expect(html).toContain("Fixed rule</span> clear");
+    expect(html).toContain("Night at a glance");
+    expect(html).toContain("Review ready PRs");
+    expect(html).toContain("Review first");
+    expect(html).toContain("https://sonarqube.us/project/overview?id=shreepalgoyal_nightshift-crew");
   });
 
   it("lists every non-fixed outcome under needs a human with a reason and next step", () => {
