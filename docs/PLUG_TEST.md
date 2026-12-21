@@ -7,7 +7,7 @@ Two ways to show that a `kill -9` mid-fix loses no finished work. Both are safe 
 Uses the mock workflow (`demo`) and a fresh state directory. This is the same engine as a live night: Omega workflow checkpoints, `issue.resume`, and `night.resume`.
 
 ```bash
-cd /Users/shreepalgoyal/Desktop/Coding/NightShiftHackathon
+cd <repo>
 rm -rf .demo-plug .demo-plug-1.out .demo-plug-2.out
 
 # 1. Start slowly so there is time to kill mid-issue.
@@ -46,7 +46,7 @@ What to show on camera (about 10 seconds of screen):
 Uses `.env.worker` (fork `shreepalgoyal/tgen`) and date `2026-12-22` so the 21 Dec evidence is untouched. It excludes all 12 issue keys from the overnight run so the two new issues are fresh.
 
 ```bash
-cd /Users/shreepalgoyal/Desktop/Coding/NightShiftHackathon
+cd <repo>
 set -a; . ./.env; . ./.env.worker; set +a
 export NIGHTSHIFT_ISSUES_PER_RUN=1
 export NIGHTSHIFT_MAX_ISSUES=2
