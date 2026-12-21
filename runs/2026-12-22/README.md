@@ -1,5 +1,7 @@
 # Live pull-the-plug run — logical date 2026-12-22
 
+The `2026-12-22` filename and `date` fields are the logical night label passed with `--date`; every actual timestamp inside is on **21 Dec 2026 UTC** (from `2026-12-21T06:01Z`), matching the wall-clock run.
+
 This is a **separate 2-issue live plug test** executed on 21 December 2026 around 11:35–11:39 IST (UTC 06:01–06:09) against the fork `shreepalgoyal/tgen` with the hardened crew at `d5bcc64`. It is not part of the submitted 21 December unattended run.
 
 Raw files here are unedited copies from the working state: `plan.json`, `results/`, `checkpoints/`, the fork's `MORNING_REPORT.md`, and `../2026-12-22.jsonl`.
