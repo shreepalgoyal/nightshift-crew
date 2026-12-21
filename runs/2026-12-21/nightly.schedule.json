@@ -1,0 +1,10 @@
+{
+  "scheduleId": "nightshift-nightly",
+  "taskId": "fix-sonar-issues",
+  "cadence": "interval",
+  "intervalMs": 1800000,
+  "lastRunAt": "2026-12-21T01:20:07.056Z",
+  "activeDate": null,
+  "lastDate": "2026-12-21",
+  "updatedAt": "2026-12-21T01:20:07.056Z"
+}
