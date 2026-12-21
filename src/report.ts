@@ -190,15 +190,20 @@ export function renderReport(
   plan: NightPlan,
   results: IssueResult[],
   timeline: string[],
-  resume?: ResumeInfo
+  resume?: ResumeInfo,
+  now: Date = new Date()
 ): string {
   const fixed = results.filter((result) => result.outcome === "fixed");
   const needsAttention = results.filter((result) => result.outcome !== "fixed");
   const remaining = plan.issues.filter((issue) => issue.status !== "done" && issue.status !== "failed");
   const line = (text = ""): string => `${text}\n`;
+  const reportDate = now.toISOString().slice(0, 10);
 
   let out = "";
-  out += `# Night Shift Morning Report — ${plan.date} (UTC)\n\n`;
+  out += `# Night Shift Morning Report — ${reportDate} (UTC)\n\n`;
+  if (reportDate !== plan.date) {
+    out += `_The heading shows the real wall-clock date (UTC). This run used the logical night label \`${plan.date}\` passed with \`--date\`; every timestamp below is on ${reportDate} UTC._\n\n`;
+  }
   out += `Good morning. While you were asleep the Night Shift crew worked through **${results.length} SonarQube issue${results.length === 1 ? "" : "s"}** in \`${plan.baseBranch}\`.\n\n`;
   if (resume && resume.skippedFinished > 0) {
     out += resume.restarted
@@ -288,10 +293,11 @@ export async function writeReport(
   logger: RunLogger,
   plan: NightPlan,
   results: IssueResult[],
-  resume?: ResumeInfo
+  resume?: ResumeInfo,
+  now: Date = new Date()
 ): Promise<ReportOutcome> {
   const timeline = timelineLines(config, plan.date);
-  const text = renderReport(plan, results, timeline, resume);
+  const text = renderReport(plan, results, timeline, resume, now);
   const path = reportPath(config);
   writeFileSync(path, text);
 

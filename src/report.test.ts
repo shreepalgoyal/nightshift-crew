@@ -52,13 +52,15 @@ const rejected: IssueResult = {
   at: "2026-12-19T01:05:00.000Z"
 };
 
+const REPORT_NOW = new Date("2026-12-19T01:00:00.000Z");
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 describe("renderReport", () => {
   it("reports fixed issues, failures, queued work and the timeline honestly", () => {
-    const text = renderReport(plan, [fixed, rejected], ["01:00:00 issue i1 started (typescript:S1)"]);
+    const text = renderReport(plan, [fixed, rejected], ["01:00:00 issue i1 started (typescript:S1)"], undefined, REPORT_NOW);
     expect(text).toContain("# Night Shift Morning Report — 2026-12-19 (UTC)");
     expect(text).toContain("| Issues scanned | 5 |");
     expect(text).toContain("| Fixed with a PR ready | 1 |");
@@ -74,8 +76,21 @@ describe("renderReport", () => {
     expect(text).toContain("did not clear verification tonight");
   });
 
+  it("uses the wall-clock report date and explains a different logical night label", () => {
+    const text = renderReport(plan, [fixed], [], undefined, new Date("2026-12-20T06:00:00.000Z"));
+    expect(text).toContain("# Night Shift Morning Report — 2026-12-20 (UTC)");
+    expect(text).toContain("logical night label `2026-12-19`");
+    expect(text).not.toContain("# Night Shift Morning Report — 2026-12-19");
+  });
+
+  it("does not add a logical-label note when the dates match", () => {
+    const text = renderReport(plan, [fixed], [], undefined, REPORT_NOW);
+    expect(text).toContain("# Night Shift Morning Report — 2026-12-19 (UTC)");
+    expect(text).not.toContain("logical night label");
+  });
+
   it("does not call a normal tick skip a resume", () => {
-    const text = renderReport(plan, [fixed], [], { skippedFinished: 2 });
+    const text = renderReport(plan, [fixed], [], { skippedFinished: 2 }, REPORT_NOW);
     expect(text).toContain("| Finished earlier in this shift, skipped | 2 |");
     expect(text).toContain(
       "2 issue(s) had already finished earlier in this shift; later ticks skipped them, so no work was repeated."
@@ -87,7 +102,7 @@ describe("renderReport", () => {
   });
 
   it("uses resume wording only after an interrupted run", () => {
-    const text = renderReport(plan, [fixed], [], { skippedFinished: 2, restarted: true });
+    const text = renderReport(plan, [fixed], [], { skippedFinished: 2, restarted: true }, REPORT_NOW);
     expect(text).toContain("| Finished before the restart, skipped | 2 |");
     expect(text).toContain(
       "Resumed after an interrupted run: 2 finished issue(s) were skipped, so no work was repeated."
@@ -99,7 +114,7 @@ describe("renderReport", () => {
       ...fixed,
       tirion: { ...fixed.tirion!, ok: false, exitCode: 1, outcome: "cancelled" }
     };
-    const text = renderReport(plan, [salvaged], []);
+    const text = renderReport(plan, [salvaged], [], undefined, REPORT_NOW);
     expect(text).toContain("Tirion exited 1 (cancelled); the diff was still tested, gated and reviewed.");
   });
 
@@ -117,14 +132,14 @@ describe("renderReport", () => {
         finalText: ""
       }
     };
-    const text = renderReport(plan, [legacy], []);
+    const text = renderReport(plan, [legacy], [], undefined, REPORT_NOW);
     expect(text).toContain("Tirion exited 1 (failed). Branch left for review.");
     expect(text).not.toContain("[object Object]");
   });
 
   it("says nothing failed when everything is green", () => {
     const done: NightPlan = { ...plan, issues: [plan.issues[0]!] };
-    const text = renderReport(done, [fixed], []);
+    const text = renderReport(done, [fixed], [], undefined, REPORT_NOW);
     expect(text).toContain("Nothing failed to clear verification tonight.");
     expect(text).not.toContain("Still queued");
     expect(text).not.toContain("What happened");
@@ -146,7 +161,7 @@ describe("writeReport", () => {
     logger.event("ignored.event", {});
     logger.event("tick.idle", { nextRunAt: "x" });
 
-    const outcome = await writeReport(config, logger, plan, [fixed, rejected]);
+    const outcome = await writeReport(config, logger, plan, [fixed, rejected], undefined, REPORT_NOW);
     expect(outcome.path).toBe(join(dir, "MORNING_REPORT.md"));
     expect(existsSync(outcome.path)).toBe(true);
     expect(outcome.fixed).toBe(1);
@@ -183,7 +198,7 @@ describe("writeReport", () => {
     }
     day.event("shift.stop", { reason: "duration" });
 
-    const outcome = await writeReport(config, day, plan, [fixed]);
+    const outcome = await writeReport(config, day, plan, [fixed], undefined, REPORT_NOW);
     expect(outcome.text).toContain("shift started for 6.5h");
     expect(outcome.text).toContain("issue i1 started (typescript:S1)");
     expect(outcome.text).toContain("characterization tests committed: `test/a.test.ts`");
@@ -205,7 +220,7 @@ describe("writeReport", () => {
       discordWebhook: "https://discord.test/y"
     });
     const logger = createRunLogger(config.runsDir);
-    await writeReport(config, logger, plan, [fixed]);
+    await writeReport(config, logger, plan, [fixed], undefined, REPORT_NOW);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const [slackUrl, slackInit] = fetchMock.mock.calls[0]!;
     expect(slackUrl).toBe("https://hooks.slack.test/x");
@@ -218,7 +233,7 @@ describe("writeReport", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("network down")));
     const config = mockConfig(dir, { mock: false, slackWebhook: "https://hooks.slack.test/x", discordWebhook: "https://discord.test/y" });
     const logger = createRunLogger(config.runsDir);
-    await writeReport(config, logger, plan, [fixed]);
+    await writeReport(config, logger, plan, [fixed], undefined, REPORT_NOW);
     const log = readFileSync(logger.path, "utf8");
     expect(log).toContain("report.notify.failed");
     expect(log).toContain("network down");
