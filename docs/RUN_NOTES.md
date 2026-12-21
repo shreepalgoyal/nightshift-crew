@@ -45,7 +45,7 @@ One entry per attempt: what we tried, what broke, what worked, what it cost. No 
 
 ### Running totals
 - OpenRouter spend: check `curl -s https://openrouter.ai/api/v1/key -H "Authorization: Bearer $OPENROUTER_API_KEY"` (limit / usage / remaining — never print the key).
-- Tirion commits on `main`: 3 of 5 (plus 4 scaffold/early commits by OpenCode).
+- Commit authorship on `main`: see the "AI tools used" section of [`README.md`](../README.md) for the exact snapshot (8 full Tirion commits, 1 mixed commit split by file, and the remaining OpenCode commits).
 
 ### 2026-12-20 — Sonar regions, the real gate endpoint, and PR-first gating
 - **Tried:** Point the crew at the US SonarQube Cloud region (`sonarqube.us`) via `SONAR_REGION` / `SONAR_HOST_URL`, and support both gate modes (`pullRequest` default, `branch` optional).
