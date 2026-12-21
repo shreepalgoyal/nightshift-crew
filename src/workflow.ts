@@ -44,6 +44,7 @@ import {
   DeniedFixPathError,
   existingCharacterization,
   guardFixPaths,
+  PathCheckError,
   isTestFixPath,
   markPullRequestReady,
   openPullRequest,
@@ -643,18 +644,21 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
     inputSchema: { issueKey: "string", branch: "string" },
     execute: async ({ issueKey, branch }: { issueKey: string; branch: string }) => {
       if (!branch) {
-        return { committed: false, pushed: false, changedFiles: [] as string[], deniedPaths: [] as string[], error: "no branch" };
+        return { committed: false, pushed: false, changedFiles: [] as string[], deniedPaths: [] as string[], pathCheckError: "", error: "no branch" };
       }
       try {
         const state = await commitAndPush(config, branch, issueKey);
         logger.event("git.commit", { issueKey, branch, ...state });
-        return { committed: state.committed, pushed: state.pushed, changedFiles: state.changedFiles, deniedPaths: [] as string[], error: "" };
+        return { committed: state.committed, pushed: state.pushed, changedFiles: state.changedFiles, deniedPaths: [] as string[], pathCheckError: "", error: "" };
       } catch (error) {
         const deniedPaths = error instanceof DeniedFixPathError ? error.denied : [];
-        if (deniedPaths.length > 0) {
+        const pathCheckError = error instanceof PathCheckError ? error.reason : "";
+        if (pathCheckError) {
+          logger.event("git.path-check-failed", { issueKey, branch, reason: pathCheckError });
+        } else if (deniedPaths.length > 0) {
           logger.event("git.path-denied", { issueKey, branch, denied: deniedPaths });
         }
-        return { committed: false, pushed: false, changedFiles: deniedPaths, deniedPaths, error: String(error) };
+        return { committed: false, pushed: false, changedFiles: deniedPaths, deniedPaths, pathCheckError, error: String(error) };
       }
     }
   });
@@ -671,7 +675,8 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
       rule: "string",
       file: "string",
       committed: "boolean",
-      fixOk: "boolean"
+      fixOk: "boolean",
+      pathCheckError: "string"
     },
     execute: async ({
       issueKey,
@@ -679,7 +684,8 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
       rule,
       file,
       committed,
-      fixOk
+      fixOk,
+      pathCheckError
     }: {
       issueKey: string;
       branch: string;
@@ -687,9 +693,28 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
       file: string;
       committed?: boolean;
       fixOk?: boolean;
+      pathCheckError?: string;
     }) => {
       logger.event("verify.start", { issueKey, branch, gateMode: config.sonar.gateMode });
       const isFalse = (value: unknown): boolean => value === false || value === "false";
+      const commitPathCheckError = typeof pathCheckError === "string" ? pathCheckError.trim() : "";
+      const pathCheckFailure = (reason: string) => {
+        const result = {
+          passed: false,
+          testsOk: false,
+          gateStatus: "NOT_RUN",
+          prNumber: null,
+          prUrl: "",
+          sonarAfter: "skipped",
+          deniedPaths: [] as string[],
+          pathCheckError: reason,
+          output: `protected path guard failed closed: ${reason}`
+        };
+        logger.event("verify.path-check-failed", { issueKey, branch, reason });
+        logger.event("verify.done", { issueKey, ...result });
+        return result;
+      };
+      if (commitPathCheckError) return pathCheckFailure(commitPathCheckError);
       // A committed diff is what gets verified. Tirion exiting non-zero after writing the fix
       // (for example because a cleanup command was denied) should not throw the diff away:
       // tests, the coverage guard, the gate and the Reviewer still decide whether it ships.
@@ -732,6 +757,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
       try {
         const pathGuard = await guardFixPaths(config);
         if (!pathGuard.ok) {
+          if (pathGuard.error) return pathCheckFailure(pathGuard.error);
           const result = {
             passed: false,
             testsOk: false,
@@ -932,6 +958,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
       prUrl: "string",
       sonarAfter: "string",
       deniedPaths: ["string"],
+      pathCheckError: "string",
       commitDeniedPaths: ["string"],
       characterizationFiles: ["string"],
       characterizationNote: "string"
@@ -958,6 +985,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
       prUrl: string;
       sonarAfter: string;
       deniedPaths?: string[];
+      pathCheckError?: string;
       commitDeniedPaths?: string[];
       characterizationFiles?: string[];
       characterizationNote?: string;
@@ -979,9 +1007,13 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
       const deniedPaths = [
         ...new Set([...(input.commitDeniedPaths ?? []), ...(input.deniedPaths ?? [])].map(String).filter(Boolean))
       ];
+      const pathCheckError = typeof input.pathCheckError === "string" ? input.pathCheckError.trim() : "";
       const characterizationFiles = [...new Set((input.characterizationFiles ?? []).map(String).filter(Boolean))];
 
-      if (!input.fixOk && !input.committed) {
+      if (pathCheckError) {
+        outcome = "path-check-failed";
+        note = `Path check failed closed: ${pathCheckError}. Tests were not run and no pull request was opened.`;
+      } else if (!input.fixOk && !input.committed) {
         outcome = "tirion-failed";
         note = `Tirion exited ${input.fixExitCode} (${input.fixOutcome}). Branch ${input.branch || "(none)"} left for review.`;
       } else if (deniedPaths.length > 0) {
@@ -1164,7 +1196,8 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           rule: "{{input.rule}}",
           file: "{{input.file}}",
           committed: "{{nodes.commit.content.committed}}",
-          fixOk: "{{nodes.fix.content.ok}}"
+          fixOk: "{{nodes.fix.content.ok}}",
+          pathCheckError: "{{nodes.commit.content.pathCheckError}}"
         },
         failOnError: false
       }),
@@ -1191,6 +1224,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           prUrl: "{{nodes.verify.content.prUrl}}",
           sonarAfter: "{{nodes.verify.content.sonarAfter}}",
           deniedPaths: "{{nodes.verify.content.deniedPaths}}",
+          pathCheckError: "{{nodes.verify.content.pathCheckError}}",
           commitDeniedPaths: "{{nodes.commit.content.deniedPaths}}",
           characterizationFiles: "{{nodes.characterize.content.files}}",
           characterizationNote: "{{nodes.characterize.content.reason}}"

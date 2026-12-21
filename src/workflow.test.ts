@@ -1,6 +1,8 @@
-import { existsSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mockConfig, tempDir } from "./test-utils.js";
+import { git, initGitRepo, mockConfig, tempDir } from "./test-utils.js";
+import { runCommand } from "./tools/gitops.js";
 import { buildIssueWorkflow, buildReviewer, composeReviewDiff, createRuntime, instrumentProvider, parseReview, runIssue } from "./workflow.js";
 import { createRunLogger } from "./logger.js";
 import { checkpointPath, loadIssueResult, type IssueResult } from "./state.js";
@@ -194,6 +196,7 @@ describe("per-issue workflow tools", () => {
     const cases: Array<[Record<string, unknown>, string]> = [
       [{ fixOk: false, fixExitCode: 1, fixOutcome: "failed", committed: false }, "tirion-failed"],
       [{ committed: false, deniedPaths: [".github/workflows/ci.yml"], commitDeniedPaths: [".github/workflows/ci.yml"] }, "path-refused"],
+      [{ pathCheckError: "could not read committed diff: boom" }, "path-check-failed"],
       [{ committed: false }, "no-change"],
       [{ review: "REJECT: unrelated refactor" }, "review-rejected"],
       [{ testsOk: false, passed: false }, "tests-failed"],
@@ -208,10 +211,97 @@ describe("per-issue workflow tools", () => {
       if (expected === "fixed") expect(result.prUrl).toContain("/pull/");
       else expect(result.prUrl).toBeNull();
       if (expected === "path-refused") expect(result.note).toContain("Refused unsafe fix");
+      if (expected === "path-check-failed") expect(result.note).toContain("could not read committed diff: boom");
       if (overrides.fixOk === false && overrides.committed === true) {
         expect(result.note).toContain("checked the change anyway");
       }
     }
+  });
+
+  it("fails closed with path-check-failed without running tests or opening a PR when git diff cannot be read", async () => {
+    const root = tempDir("nightshift-workflow-path-check-");
+    await initGitRepo(root);
+    const work = join(root, "work");
+    const marker = join(root, "tests-ran");
+    const testScript = join(root, "fake-tests");
+    writeFileSync(testScript, ["#!/bin/sh", `touch "${marker}"`, "exit 0"].join("\n"));
+    chmodSync(testScript, 0o755);
+
+    const config = mockConfig(work, {
+      mock: false,
+      github: { repo: "owner/repo", defaultBranch: "main" },
+      testCommand: testScript
+    });
+    await git(work, ["checkout", "-b", "nightshift/path-check"]);
+    mkdirSync(join(work, ".github", "workflows"), { recursive: true });
+    writeFileSync(join(work, ".github", "workflows", "evil.yml"), "name: evil\n");
+    await git(work, ["add", ".github/workflows/evil.yml"]);
+    await git(work, ["commit", "-m", "sneak in a workflow"]);
+
+    const realGit = (await runCommand("sh", ["-c", "command -v git"], { cwd: root })).stdout.trim();
+    const binDir = join(root, "bin");
+    mkdirSync(binDir, { recursive: true });
+    const fakeGit = join(binDir, "git");
+    writeFileSync(
+      fakeGit,
+      [
+        "#!/bin/sh",
+        'if [ "$1" = "diff" ]; then',
+        '  echo "simulated git diff failure" >&2',
+        "  exit 128",
+        "fi",
+        `exec "${realGit}" "$@"`
+      ].join("\n")
+    );
+    chmodSync(fakeGit, 0o755);
+    const ghLog = join(root, "gh-called");
+    const fakeGh = join(binDir, "gh");
+    writeFileSync(fakeGh, ["#!/bin/sh", `echo "$@" >> "${ghLog}"`, "exit 1"].join("\n"));
+    chmodSync(fakeGh, 0o755);
+
+    const { tools } = buildIssueWorkflow({
+      config,
+      logger: createRunLogger(config.runsDir),
+      date: "2026-12-19"
+    });
+    const verify = tools[5]!.execute as unknown as ToolExec;
+    const publish = tools[6]!.execute as unknown as ToolExec;
+
+    vi.stubEnv("PATH", `${binDir}:${process.env.PATH}`);
+    const verified = await verify({
+      issueKey: "path-check-1",
+      branch: "nightshift/path-check",
+      rule: "typescript:S1",
+      file: "src/a.ts",
+      committed: true,
+      fixOk: true
+    });
+    expect(verified.passed).toBe(false);
+    expect(verified.testsOk).toBe(false);
+    expect(String(verified.pathCheckError)).toContain("simulated git diff failure");
+    expect(existsSync(marker)).toBe(false);
+    expect(existsSync(ghLog)).toBe(false);
+
+    const published = (await publish(
+      publishInput({
+        issueKey: "path-check-1",
+        branch: "nightshift/path-check",
+        changedFiles: [".github/workflows/evil.yml"],
+        testsOk: verified.testsOk,
+        gateStatus: verified.gateStatus,
+        passed: verified.passed,
+        prNumber: verified.prNumber,
+        prUrl: verified.prUrl,
+        sonarAfter: verified.sonarAfter,
+        deniedPaths: verified.deniedPaths,
+        pathCheckError: verified.pathCheckError
+      })
+    )) as unknown as IssueResult;
+    expect(published.outcome).toBe("path-check-failed");
+    expect(published.prUrl).toBeNull();
+    expect(published.note).toContain("simulated git diff failure");
+    expect(existsSync(marker)).toBe(false);
+    expect(existsSync(ghLog)).toBe(false);
   });
 
   it("marks the draft PR ready after a green PR-mode analysis and records the rule re-check", async () => {

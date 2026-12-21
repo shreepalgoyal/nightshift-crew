@@ -98,6 +98,53 @@ describe("protected path guard", () => {
     expect(await guardFixPaths(config)).toEqual({ ok: true, denied: [] });
     expect(await commitAndPush(config, clean, "AY:clean")).toMatchObject({ committed: true, pushed: true, changedFiles: ["src-fix.ts"] });
   });
+
+  it("fails closed when git cannot report the committed diff", async () => {
+    const root = tempDir("nightshift-guard-diff-");
+    await initGitRepo(root);
+    const work = join(root, "work");
+    const config = mockConfig(work, {
+      mock: false,
+      github: { repo: "owner/repo", defaultBranch: "main" },
+      testCommand: "true"
+    });
+    const branch = (await prepareBranch(config, "AY:diff-fail")).branch;
+    mkdirSync(join(work, ".github", "workflows"), { recursive: true });
+    writeFileSync(join(work, ".github", "workflows", "evil.yml"), "name: evil\n");
+    await git(work, ["add", ".github/workflows/evil.yml"]);
+    await git(work, ["commit", "-m", "sneak in a workflow"]);
+
+    // Control: real git catches the committed protected path.
+    expect(await guardFixPaths(config)).toEqual({ ok: false, denied: [".github/workflows/evil.yml"] });
+
+    const realGit = (await runCommand("sh", ["-c", "command -v git"], { cwd: root })).stdout.trim();
+    const binDir = join(root, "bin");
+    mkdirSync(binDir, { recursive: true });
+    const fakeGit = join(binDir, "git");
+    writeFileSync(
+      fakeGit,
+      [
+        "#!/bin/sh",
+        'if [ "$1" = "diff" ]; then',
+        '  echo "simulated git diff failure" >&2',
+        "  exit 128",
+        "fi",
+        `exec "${realGit}" "$@"`
+      ].join("\n")
+    );
+    chmodSync(fakeGit, 0o755);
+
+    vi.stubEnv("PATH", `${binDir}:${process.env.PATH}`);
+    const guard = await guardFixPaths(config);
+    expect(guard.ok).toBe(false);
+    expect(guard.denied).toEqual([]);
+    expect(guard.error).toContain("simulated git diff failure");
+
+    await expect(commitAndPush(config, branch, "AY:diff-fail")).rejects.toMatchObject({
+      name: "PathCheckError"
+    });
+    await expect(commitAndPush(config, branch, "AY:diff-fail")).rejects.toThrow(/simulated git diff failure/);
+  });
 });
 
 describe("commitAndPush staging", () => {

@@ -8,6 +8,7 @@ export type IssueOutcome =
   | "tirion-failed"
   | "no-change"
   | "path-refused"
+  | "path-check-failed"
   | "review-rejected"
   | "tests-failed"
   | "gate-failed"

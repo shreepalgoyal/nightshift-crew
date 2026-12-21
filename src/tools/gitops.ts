@@ -114,9 +114,27 @@ export class DeniedFixPathError extends Error {
   }
 }
 
+/** Thrown when the protected-path check itself could not run and must fail closed. */
+export class PathCheckError extends Error {
+  readonly reason: string;
+  constructor(reason: string) {
+    super(`fix path check failed: ${reason}`);
+    this.name = "PathCheckError";
+    this.reason = reason;
+  }
+}
+
 export interface FixPathGuard {
   ok: boolean;
   denied: string[];
+  /** Set when the guard could not read git state; callers must fail closed and never treat this as clean. */
+  error?: string;
+}
+
+function assertFixPathsAllowed(guard: FixPathGuard): void {
+  if (guard.ok) return;
+  if (guard.denied.length > 0 && !guard.error) throw new DeniedFixPathError(guard.denied);
+  throw new PathCheckError(guard.error ?? "could not read git diff");
 }
 
 async function pendingPaths(config: Config): Promise<string[]> {
@@ -150,9 +168,23 @@ export async function pendingFixPaths(config: Config): Promise<string[]> {
  */
 export async function guardFixPaths(config: Config): Promise<FixPathGuard> {
   if (config.mock) return { ok: true, denied: [] };
-  const pending = await pendingPaths(config);
-  const diff = await git(config, ["diff", "--name-only", "-z", `${config.github.defaultBranch}...HEAD`]);
-  const committed = diff.code === 0 ? diff.stdout.split("\0").filter(Boolean) : [];
+  let pending: string[];
+  try {
+    pending = await pendingPaths(config);
+  } catch (error) {
+    return { ok: false, denied: [], error: `could not read pending paths: ${String(error)}` };
+  }
+  let diff: CommandResult;
+  try {
+    diff = await git(config, ["diff", "--name-only", "-z", `${config.github.defaultBranch}...HEAD`]);
+  } catch (error) {
+    return { ok: false, denied: [], error: `could not read committed diff: ${String(error)}` };
+  }
+  if (diff.code !== 0) {
+    const detail = diff.stderr.trim() || `git diff exited with code ${diff.code}`;
+    return { ok: false, denied: [], error: `could not read committed diff: ${detail}` };
+  }
+  const committed = diff.stdout.split("\0").filter(Boolean);
   const denied = [...new Set([...pending, ...committed].map((path) => path.trim()).filter(Boolean))].filter(isDeniedFixPath);
   return { ok: denied.length === 0, denied };
 }
@@ -261,8 +293,7 @@ export async function commitCharacterization(
   files?: string[]
 ): Promise<CharacterizationCommit> {
   if (config.mock) return { committed: true, files: ["test/characterization.test.ts"], sha: "mock" };
-  const pathGuard = await guardFixPaths(config);
-  if (!pathGuard.ok) throw new DeniedFixPathError(pathGuard.denied);
+  assertFixPathsAllowed(await guardFixPaths(config));
   const pending = files ?? (await pendingFixPaths(config));
   if (pending.length === 0) return { committed: false, files: [], sha: "" };
   const nonTest = pending.filter((path) => !isTestFixPath(path));
@@ -308,8 +339,7 @@ export async function commitAndPush(
 ): Promise<CommitState> {
   if (config.mock) return { committed: true, pushed: true, changedFiles: ["mock/file.ts"] };
 
-  const pathGuard = await guardFixPaths(config);
-  if (!pathGuard.ok) throw new DeniedFixPathError(pathGuard.denied);
+  assertFixPathsAllowed(await guardFixPaths(config));
 
   // Stage only the files that belong to a fix. Passing git the exclusion pathspecs directly
   // makes it complain about gitignored directories such as coverage/ and node_modules/, so the
