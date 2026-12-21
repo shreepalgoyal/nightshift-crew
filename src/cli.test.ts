@@ -116,7 +116,10 @@ describe("runCli", () => {
 
     const report = captureIo();
     expect(await runCli(["report", "--root", root, "--mock", "--date", date], report.io)).toBe(0);
-    expect(report.out.join("")).toContain("# Night Shift Morning Report — 2026-12-19 (UTC)");
+    const reportText = report.out.join("");
+    const today = new Date().toISOString().slice(0, 10);
+    expect(reportText).toContain(`# Night Shift Morning Report — ${today} (UTC)`);
+    if (today !== date) expect(reportText).toContain(`logical night label \`${date}\``);
 
     const reportJson = captureIo();
     expect(await runCli(["report", "--root", root, "--mock", "--date", date, "--json"], reportJson.io)).toBe(0);
