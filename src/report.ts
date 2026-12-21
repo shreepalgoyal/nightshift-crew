@@ -60,12 +60,39 @@ function nightStartLine(event: LogEvent): string {
 }
 
 function scoutLine(event: LogEvent): string {
-  return `${shortTime(event.at)} Scout selected ${field(event, "selected")} of ${field(event, "scanned")} issues`;
+  const total = field(event, "total");
+  return `${shortTime(event.at)} Scout selected ${field(event, "selected")} of ${field(event, "scanned")} issues${total ? ` (${total} total)` : ""}`;
 }
 
 function resumeLine(event: LogEvent): string {
   const verb = event.restarted ? "RESUME skipped" : "tick skipped";
   return `${shortTime(event.at)} ${verb} ${field(event, "skippedFinished")} finished issue(s), continuing with ${field(event, "pending")} pending`;
+}
+
+type DraftPrUrls = Map<string, string> | Record<string, string>;
+
+function draftPrUrlFor(map: DraftPrUrls | undefined, issueKey: string): string | null {
+  if (!map) return null;
+  if (map instanceof Map) return map.get(issueKey) ?? null;
+  const url = map[issueKey];
+  return typeof url === "string" && url ? url : null;
+}
+
+function testStatus(result: IssueResult): "not run" | "passed" | "failed" {
+  if (result.testsRan === false) return "not run";
+  if (result.testsRan === true) return result.testsOk ? "passed" : "failed";
+  if (result.testsOk === false && result.gateStatus === "NOT_RUN" && result.tirion?.ok === false) return "not run";
+  return result.testsOk ? "passed" : "failed";
+}
+
+function characterizationLine(result: IssueResult): string {
+  const files = result.characterization?.files;
+  if (files && files.length > 0) {
+    return `  - Characterization tests (first commit): ${files.map((file) => `\`${file}\``).join(", ")}\n`;
+  }
+  const note = result.characterization?.note?.trim();
+  if (note) return `  - Characterization: ${note}\n`;
+  return "";
 }
 
 /** One line per meaningful step inside a single work tick. */
@@ -192,7 +219,8 @@ export function renderReport(
   results: IssueResult[],
   timeline: string[],
   resume?: ResumeInfo,
-  now: Date = new Date()
+  now: Date = new Date(),
+  draftPrUrls?: DraftPrUrls
 ): string {
   const fixed = results.filter((result) => result.outcome === "fixed");
   const needsAttention = results.filter((result) => result.outcome !== "fixed");
@@ -212,7 +240,11 @@ export function renderReport(
       : `- ${resume.skippedFinished} issue(s) had already finished earlier in this shift; later ticks skipped them, so no work was repeated.\n\n`;
   }
   out += `| Metric | Count |\n| --- | ---: |\n`;
-  out += `| Issues scanned | ${plan.scanned} |\n`;
+  const scannedMetric =
+    typeof plan.total === "number" && plan.total > plan.scanned
+      ? `first ${plan.scanned} of ${plan.total}`
+      : String(plan.scanned);
+  out += `| Issues scanned | ${scannedMetric} |\n`;
   out += `| Picked for tonight | ${plan.issues.length} |\n`;
   if (resume && resume.skippedFinished > 0) {
     const label = resume.restarted ? "Finished before the restart, skipped" : "Finished earlier in this shift, skipped";
@@ -233,9 +265,7 @@ export function renderReport(
         const why = outcomeField(result.tirion.outcome, "failed");
         out += `  - Tirion exited ${result.tirion.exitCode} (${why}); the diff was still tested, gated and reviewed.\n`;
       }
-      if (result.characterization?.files?.length) {
-        out += `  - Characterization tests (first commit): ${result.characterization.files.map((file) => `\`${file}\``).join(", ")}\n`;
-      }
+      out += characterizationLine(result);
       out += `  - Pull request: ${result.prUrl ?? "(see branch)"}\n`;
       if (result.tirion?.finalText) out += `  - Tirion said: "${result.tirion.finalText.replace(/\s+/g, " ").slice(0, 180)}"\n`;
     }
@@ -247,9 +277,12 @@ export function renderReport(
     for (const result of needsAttention) {
       const label = OUTCOME_LABEL[result.outcome] ?? result.outcome;
       const why = result.tirion ? outcomeField(result.tirion.outcome, "failed") : "failed";
+      const prUrl = result.prUrl || draftPrUrlFor(draftPrUrls, result.issueKey);
       out += `- [ ] \`${result.issueKey}\` — ${result.rule} in \`${result.file}\`\n`;
-      out += `  - **${label}** · gate ${result.gateStatus} · tests ${result.testsOk ? "passed" : "failed"}\n`;
+      out += `  - **${label}** · gate ${result.gateStatus} · tests ${testStatus(result)}\n`;
       out += `  - ${(result.note || "No detail recorded.").replace(/\(\[object Object\]\)/g, `(${why})`)}\n`;
+      out += characterizationLine(result);
+      if (prUrl) out += `  - Draft pull request (not ready): ${prUrl}\n`;
       if (result.branch) out += `  - Branch left for you: \`${result.branch}\`\n`;
     }
     out += line();
@@ -297,8 +330,15 @@ export async function writeReport(
   resume?: ResumeInfo,
   now: Date = new Date()
 ): Promise<ReportOutcome> {
+  const draftPrUrls = new Map<string, string>();
+  for (const event of readLog(config, plan.date)) {
+    if (event.kind !== "pr.draft") continue;
+    const issueKey = field(event, "issueKey");
+    const prUrl = field(event, "prUrl");
+    if (issueKey && prUrl) draftPrUrls.set(issueKey, prUrl);
+  }
   const timeline = timelineLines(config, plan.date);
-  const text = renderReport(plan, results, timeline, resume, now);
+  const text = renderReport(plan, results, timeline, resume, now, draftPrUrls);
   const path = reportPath(config);
   writeFileSync(path, text);
 

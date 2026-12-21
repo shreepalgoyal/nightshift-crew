@@ -702,6 +702,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
         const result = {
           passed: false,
           testsOk: false,
+          testsRan: false,
           gateStatus: "NOT_RUN",
           prNumber: null,
           prUrl: "",
@@ -722,6 +723,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
         const result = {
           passed: false,
           testsOk: false,
+          testsRan: false,
           gateStatus: "NOT_RUN",
           prNumber: null,
           prUrl: "",
@@ -743,6 +745,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
         const result = {
           passed: !failing,
           testsOk: true,
+          testsRan: true,
           gateStatus: failing ? "ERROR" : "OK",
           prNumber: draft?.number ?? null,
           prUrl: draft?.url ?? "",
@@ -754,6 +757,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
         return result;
       }
       let testsOk = false;
+      let testsRan = false;
       try {
         const pathGuard = await guardFixPaths(config);
         if (!pathGuard.ok) {
@@ -761,6 +765,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           const result = {
             passed: false,
             testsOk: false,
+            testsRan: false,
             gateStatus: "NOT_RUN",
             prNumber: null,
             prUrl: "",
@@ -773,9 +778,10 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           return result;
         }
         const tests = await runTests(config);
+        testsRan = true;
         testsOk = tests.ok;
         if (!tests.ok) {
-          const result = { passed: false, testsOk: false, gateStatus: "NOT_RUN", deniedPaths: [] as string[], output: tests.output };
+          const result = { passed: false, testsOk: false, testsRan: true, gateStatus: "NOT_RUN", deniedPaths: [] as string[], output: tests.output };
           logger.event("verify.done", { issueKey, ...result });
           return result;
         }
@@ -784,7 +790,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           if (!existsSync(lcovFile)) {
             const reason = `no coverage report at ${lcovFile}`;
             logger.event("verify.uncharacterized", { issueKey, reason });
-            const result = { passed: false, testsOk: true, gateStatus: "NOT_RUN", deniedPaths: [] as string[], output: `coverage guard: ${reason}` };
+            const result = { passed: false, testsOk: true, testsRan: true, gateStatus: "NOT_RUN", deniedPaths: [] as string[], output: `coverage guard: ${reason}` };
             logger.event("verify.done", { issueKey, ...result });
             return result;
           }
@@ -800,7 +806,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
               const detail = diffResult.stderr.trim() || `git diff exited with code ${diffResult.code}`;
               const reason = `could not read the branch diff: ${detail}`;
               logger.event("verify.uncharacterized", { issueKey, reason });
-              const result = { passed: false, testsOk: true, gateStatus: "NOT_RUN", deniedPaths: [] as string[], output: `coverage guard: ${reason}` };
+              const result = { passed: false, testsOk: true, testsRan: true, gateStatus: "NOT_RUN", deniedPaths: [] as string[], output: `coverage guard: ${reason}` };
               logger.event("verify.done", { issueKey, ...result });
               return result;
             }
@@ -808,7 +814,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           } catch (error) {
             const reason = `could not read the branch diff: ${String(error)}`;
             logger.event("verify.uncharacterized", { issueKey, reason });
-            const result = { passed: false, testsOk: true, gateStatus: "NOT_RUN", deniedPaths: [] as string[], output: `coverage guard: ${reason}` };
+            const result = { passed: false, testsOk: true, testsRan: true, gateStatus: "NOT_RUN", deniedPaths: [] as string[], output: `coverage guard: ${reason}` };
             logger.event("verify.done", { issueKey, ...result });
             return result;
           }
@@ -822,6 +828,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
             const result = {
               passed: false,
               testsOk: true,
+              testsRan: true,
               gateStatus: "NOT_RUN",
               deniedPaths: [] as string[],
               output: `coverage guard: ${guard.reason}`
@@ -849,6 +856,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
             const result = {
               passed: false,
               testsOk: true,
+              testsRan: true,
               gateStatus: "NOT_RUN",
               prNumber: null,
               prUrl: "",
@@ -866,6 +874,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
             const result = {
               passed: false,
               testsOk: true,
+              testsRan: true,
               gateStatus: "NOT_RUN",
               prNumber,
               prUrl,
@@ -905,6 +914,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
         const result = {
           passed,
           testsOk: true,
+          testsRan: true,
           gateStatus: gate.status,
           prNumber,
           prUrl,
@@ -918,6 +928,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
         const result = {
           passed: false,
           testsOk,
+          testsRan,
           gateStatus: "ERROR",
           prNumber: null,
           prUrl: "",
@@ -952,6 +963,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
       committed: "boolean",
       changedFiles: ["string"],
       testsOk: "boolean",
+      testsRan: "boolean",
       gateStatus: "string",
       passed: "boolean",
       prNumber: "number",
@@ -979,6 +991,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
       committed: boolean;
       changedFiles: string[];
       testsOk: boolean;
+      testsRan?: boolean;
       gateStatus: string;
       passed: boolean;
       prNumber: number | null;
@@ -1008,6 +1021,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
         ...new Set([...(input.commitDeniedPaths ?? []), ...(input.deniedPaths ?? [])].map(String).filter(Boolean))
       ];
       const pathCheckError = typeof input.pathCheckError === "string" ? input.pathCheckError.trim() : "";
+      const testsRan = typeof input.testsRan === "boolean" ? input.testsRan : undefined;
       const characterizationFiles = [...new Set((input.characterizationFiles ?? []).map(String).filter(Boolean))];
 
       if (pathCheckError) {
@@ -1094,6 +1108,12 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
         note += ` Tirion exited ${input.fixExitCode} (${input.fixOutcome}) after writing the diff; tests, the gate and the Reviewer checked the change anyway.`;
       }
 
+      // Keep draft PR links in the saved result so the report can point at open drafts.
+      const draftPrOutcomes: IssueOutcome[] = ["review-rejected", "gate-failed", "pr-cap-reached", "error", "fixed"];
+      if (draftPrOutcomes.includes(outcome)) {
+        prUrl = prUrl ?? (input.prUrl || null);
+      }
+
       const result: IssueResult = {
         issueKey: input.issueKey,
         rule: input.rule,
@@ -1103,6 +1123,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
         branch: input.branch,
         changedFiles: input.changedFiles,
         testsOk: input.testsOk,
+        ...(testsRan === undefined ? {} : { testsRan }),
         gateStatus: input.gateStatus,
         prUrl,
         review,
@@ -1218,6 +1239,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           committed: "{{nodes.commit.content.committed}}",
           changedFiles: "{{nodes.commit.content.changedFiles}}",
           testsOk: "{{nodes.verify.content.testsOk}}",
+          testsRan: "{{nodes.verify.content.testsRan}}",
           gateStatus: "{{nodes.verify.content.gateStatus}}",
           passed: "{{nodes.verify.content.passed}}",
           prNumber: "{{nodes.verify.content.prNumber}}",

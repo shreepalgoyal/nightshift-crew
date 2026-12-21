@@ -137,6 +137,97 @@ describe("renderReport", () => {
     expect(text).not.toContain("[object Object]");
   });
 
+  it("distinguishes skipped verification from tests that actually failed", () => {
+    const skippedHistorical: IssueResult = {
+      ...rejected,
+      issueKey: "sea",
+      outcome: "tirion-failed",
+      testsOk: false,
+      gateStatus: "NOT_RUN",
+      prUrl: null,
+      note: "No approved fix commit to verify.",
+      tirion: { ...rejected.tirion!, ok: false }
+    };
+    const historicalText = renderReport(plan, [skippedHistorical], [], undefined, REPORT_NOW);
+    expect(historicalText).toContain("tests not run");
+    expect(historicalText).not.toContain("tests failed");
+
+    const skippedExplicit: IssueResult = {
+      ...skippedHistorical,
+      issueKey: "seq",
+      testsRan: false,
+      tirion: { ...rejected.tirion!, ok: true }
+    };
+    const explicitText = renderReport(plan, [skippedExplicit], [], undefined, REPORT_NOW);
+    expect(explicitText).toContain("tests not run");
+
+    const failed: IssueResult = {
+      ...rejected,
+      issueKey: "fail",
+      outcome: "tests-failed",
+      testsRan: true,
+      testsOk: false,
+      gateStatus: "NOT_RUN",
+      note: "Tests failed on nightshift/fail."
+    };
+    const failedText = renderReport(plan, [failed], [], undefined, REPORT_NOW);
+    expect(failedText).toContain("tests failed");
+    expect(failedText).not.toContain("tests not run");
+  });
+
+  it("shows draft PR links from saved results and from pr.draft log events", async () => {
+    const withDraft: IssueResult = { ...rejected, prUrl: "https://github.com/o/r/pull/5" };
+    const direct = renderReport(plan, [withDraft], [], undefined, REPORT_NOW);
+    expect(direct).toContain("Draft pull request (not ready): https://github.com/o/r/pull/5");
+
+    const dir = tempDir();
+    const config = mockConfig(dir);
+    const logger = createRunLogger(config.runsDir, new Date("2026-12-19T01:00:00Z"));
+    logger.event("pr.draft", {
+      issueKey: "i2",
+      branch: "nightshift/i2",
+      prUrl: "https://github.com/o/r/pull/10",
+      number: 10,
+      existing: false
+    });
+    const outcome = await writeReport(config, logger, plan, [rejected], undefined, REPORT_NOW);
+    expect(outcome.text).toContain("Draft pull request (not ready): https://github.com/o/r/pull/10");
+  });
+
+  it("shows first N of M when the scan hit the page cap", () => {
+    const capped: NightPlan = { ...plan, scanned: 100, total: 212 };
+    expect(renderReport(capped, [fixed], [], undefined, REPORT_NOW)).toContain("| Issues scanned | first 100 of 212 |");
+    const complete: NightPlan = { ...plan, scanned: 5, total: 5 };
+    expect(renderReport(complete, [fixed], [], undefined, REPORT_NOW)).toContain("| Issues scanned | 5 |");
+  });
+
+  it("shows characterization files or notes for needs-attention and fixed results", () => {
+    const withFiles: IssueResult = {
+      ...rejected,
+      issueKey: "char-files",
+      characterization: { files: ["test/char.test.ts"], note: "ignored when files exist" }
+    };
+    const filesText = renderReport(plan, [withFiles], [], undefined, REPORT_NOW);
+    expect(filesText).toContain("Characterization tests (first commit): `test/char.test.ts`");
+
+    const withNote: IssueResult = {
+      ...rejected,
+      issueKey: "char-note",
+      characterization: { files: [], note: "Rule S107 does not need characterization tests." }
+    };
+    const noteText = renderReport(plan, [withNote], [], undefined, REPORT_NOW);
+    expect(noteText).toContain("Characterization: Rule S107 does not need characterization tests.");
+
+    const fixedWithNote: IssueResult = {
+      ...fixed,
+      issueKey: "char-fixed-note",
+      characterization: { files: [], note: "Rule S107 does not need characterization tests." }
+    };
+    expect(renderReport(plan, [fixedWithNote], [], undefined, REPORT_NOW)).toContain(
+      "Characterization: Rule S107 does not need characterization tests."
+    );
+  });
+
   it("says nothing failed when everything is green", () => {
     const done: NightPlan = { ...plan, issues: [plan.issues[0]!] };
     const text = renderReport(done, [fixed], [], undefined, REPORT_NOW);
@@ -174,6 +265,31 @@ describe("writeReport", () => {
     expect(text).toContain("issue i1 -> fixed (gate OK)");
     expect(text).toContain("issue i1 final: fixed");
     expect(text).not.toContain("tick.idle");
+  });
+
+  it("recovers draft PR links from pr.draft events and includes scan totals", async () => {
+    const dir = tempDir();
+    const config = mockConfig(dir);
+    const logger = createRunLogger(config.runsDir, new Date("2026-12-19T01:00:00Z"));
+    logger.event("scout.plan", { selected: 2, scanned: 100, total: 212, issues: [] });
+    logger.event("pr.draft", {
+      issueKey: "i2",
+      branch: "nightshift/i2",
+      prUrl: "https://github.com/o/r/pull/10",
+      number: 10,
+      existing: false
+    });
+    const outcome = await writeReport(
+      config,
+      logger,
+      { ...plan, scanned: 100, total: 212 },
+      [fixed, rejected],
+      undefined,
+      REPORT_NOW
+    );
+    expect(outcome.text).toContain("| Issues scanned | first 100 of 212 |");
+    expect(outcome.text).toContain("Scout selected 2 of 100 issues (212 total)");
+    expect(outcome.text).toContain("Draft pull request (not ready): https://github.com/o/r/pull/10");
   });
 
   it("lists only work ticks and collapses idle heartbeats into a count", async () => {

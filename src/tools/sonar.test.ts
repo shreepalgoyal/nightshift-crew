@@ -5,6 +5,7 @@ import {
   getGateStatus,
   isSafeToFix,
   listIssues,
+  listIssuesWithTotal,
   normalizeIssue,
   waitForGate,
   type SonarIssue
@@ -78,6 +79,20 @@ describe("listIssues", () => {
   it("returns canned issues in mock mode", async () => {
     const issues = await listIssues(mockConfig("/tmp/sonar-test"), 10);
     expect(issues.map((issue) => issue.key)).toEqual(["mock-issue-1", "mock-issue-2", "mock-issue-3"]);
+  });
+
+  it("returns the Sonar total alongside the issues, falling back to issues.length", async () => {
+    const mock = await listIssuesWithTotal(mockConfig("/tmp/sonar-test"), 10);
+    expect(mock.total).toBe(3);
+    expect(mock.issues.map((issue) => issue.key)).toEqual(["mock-issue-1", "mock-issue-2", "mock-issue-3"]);
+
+    const withTotal = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ issues: [rawIssue], total: 212 }) });
+    vi.stubGlobal("fetch", withTotal);
+    await expect(listIssuesWithTotal(liveConfig(), 40)).resolves.toEqual({ issues: [rawIssue], total: 212 });
+
+    const withoutTotal = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ issues: [rawIssue] }) });
+    vi.stubGlobal("fetch", withoutTotal);
+    await expect(listIssuesWithTotal(liveConfig(), 40)).resolves.toEqual({ issues: [rawIssue], total: 1 });
   });
 
   it("queries the SonarQube web API with auth and scope filters", async () => {

@@ -25,6 +25,7 @@ export interface IssueResult {
   branch: string;
   changedFiles: string[];
   testsOk: boolean;
+  testsRan?: boolean;
   gateStatus: string;
   prUrl: string | null;
   review: string;
@@ -57,6 +58,7 @@ export interface NightPlan {
   createdAt: string;
   baseBranch: string;
   scanned: number;
+  total?: number;
   issues: PlanIssue[];
 }
 

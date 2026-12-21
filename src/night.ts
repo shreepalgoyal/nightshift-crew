@@ -12,7 +12,7 @@ import {
   type IssueResult,
   type NightPlan
 } from "./state.js";
-import { isSafeToFix, listIssues, normalizeIssue, type NightIssue } from "./tools/sonar.js";
+import { isSafeToFix, listIssuesWithTotal, normalizeIssue, type NightIssue } from "./tools/sonar.js";
 import { ruleId, rulePriority } from "./rules.js";
 import { writeReport, type ReportOutcome } from "./report.js";
 import { runIssue } from "./workflow.js";
@@ -109,7 +109,7 @@ export async function planNight(
   if (existing) return refreshPlan(config, logger, existing);
 
   logger.event("scout.scan.start", { date, projectKey: config.sonar.projectKey || "mock" });
-  const raw = await listIssues(config, config.maxIssues * 6);
+  const { issues: raw, total } = await listIssuesWithTotal(config, config.maxIssues * 6);
   const excluded = new Set(config.excludeIssueKeys);
   const safe = raw
     .filter(isSafeToFix)
@@ -122,12 +122,14 @@ export async function planNight(
     createdAt: new Date().toISOString(),
     baseBranch: config.github.defaultBranch,
     scanned: raw.length,
+    total,
     issues: selected.map((issue) => ({ ...issue, status: "pending", attempts: 0 }))
   };
   writeJsonAtomic(planPath(config, date), plan);
   logger.event("scout.plan", {
     date,
     scanned: raw.length,
+    total,
     selected: selected.length,
     ruleCap: ruleCap(config.maxIssues),
     rules: ruleCounts(selected),
@@ -150,6 +152,7 @@ async function refreshPlan(config: Config, logger: RunLogger, plan: NightPlan): 
     logger.event("scout.refresh", {
       date: plan.date,
       scanned: plan.scanned,
+      total: plan.total,
       added: 0,
       issues: [],
       full: true,
@@ -160,7 +163,7 @@ async function refreshPlan(config: Config, logger: RunLogger, plan: NightPlan): 
     return plan;
   }
   try {
-    const raw = await listIssues(config, config.maxIssues * 6);
+    const { issues: raw, total } = await listIssuesWithTotal(config, config.maxIssues * 6);
     const known = new Set(plan.issues.map((issue) => issue.key));
     const excluded = new Set(config.excludeIssueKeys);
     const fresh = raw
@@ -184,11 +187,13 @@ async function refreshPlan(config: Config, logger: RunLogger, plan: NightPlan): 
       added.push({ ...issue, status: "pending", attempts: 0 });
     }
     plan.scanned = raw.length;
+    plan.total = total;
     if (added.length > 0) plan.issues.push(...added);
     writeJsonAtomic(planPath(config, plan.date), plan);
     logger.event("scout.refresh", {
       date: plan.date,
       scanned: raw.length,
+      total,
       added: added.length,
       issues: added.map((issue) => issue.key),
       active: active.length,

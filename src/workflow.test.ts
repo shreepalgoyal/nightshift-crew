@@ -66,6 +66,7 @@ function publishInput(overrides: Record<string, unknown> = {}) {
     committed: true,
     changedFiles: ["src/a.ts"],
     testsOk: true,
+    testsRan: true,
     gateStatus: "OK",
     passed: true,
     prNumber: 7,
@@ -174,14 +175,15 @@ describe("per-issue workflow tools", () => {
     expect(String((await diff!({})).diff)).toContain("diff --git");
     expect(await commit!({ issueKey: "AY-1", branch: "" })).toMatchObject({ committed: false, error: "no branch" });
     expect(await commit!({ issueKey: "AY-1", branch: "nightshift/ay-1" })).toMatchObject({ committed: true, pushed: true });
-    expect(await verifyTool!({ issueKey: "AY-1", branch: "nightshift/ay-1" })).toMatchObject({ passed: true, gateStatus: "OK" });
+    expect(await verifyTool!({ issueKey: "AY-1", branch: "nightshift/ay-1" })).toMatchObject({ passed: true, gateStatus: "OK", testsRan: true });
     expect(await verifyTool!({ issueKey: "mock-issue-3", branch: "nightshift/mock-issue-3" })).toMatchObject({
       passed: false,
-      gateStatus: "ERROR"
+      gateStatus: "ERROR",
+      testsRan: true
     });
     expect(
       await verifyTool!({ issueKey: "AY-1", branch: "nightshift/ay-1", committed: false, fixOk: true })
-    ).toMatchObject({ passed: false, gateStatus: "NOT_RUN", sonarAfter: "skipped", prNumber: null });
+    ).toMatchObject({ passed: false, gateStatus: "NOT_RUN", sonarAfter: "skipped", prNumber: null, testsRan: false });
     expect(
       await verifyTool!({ issueKey: "AY-1", branch: "nightshift/ay-1", committed: "true", fixOk: "false" })
     ).toMatchObject({ passed: true, gateStatus: "OK" });
@@ -205,11 +207,13 @@ describe("per-issue workflow tools", () => {
       [{ fixOk: false, committed: true, fixExitCode: 1, fixOutcome: "cancelled" }, "fixed"],
       [{}, "fixed"]
     ];
+    const draftPreservingOutcomes = new Set(["review-rejected", "gate-failed", "pr-cap-reached", "error", "fixed"]);
     for (const [index, [overrides, expected]] of cases.entries()) {
       const result = (await publish(publishInput({ issueKey: `case-${index}`, ...overrides }))) as unknown as IssueResult;
       expect(result.outcome, `case ${index}`).toBe(expected);
-      if (expected === "fixed") expect(result.prUrl).toContain("/pull/");
+      if (draftPreservingOutcomes.has(expected)) expect(result.prUrl).toContain("/pull/");
       else expect(result.prUrl).toBeNull();
+      expect(result.testsRan, `case ${index}`).toBe(true);
       if (expected === "path-refused") expect(result.note).toContain("Refused unsafe fix");
       if (expected === "path-check-failed") expect(result.note).toContain("could not read committed diff: boom");
       if (overrides.fixOk === false && overrides.committed === true) {
@@ -278,6 +282,7 @@ describe("per-issue workflow tools", () => {
     });
     expect(verified.passed).toBe(false);
     expect(verified.testsOk).toBe(false);
+    expect(verified.testsRan).toBe(false);
     expect(String(verified.pathCheckError)).toContain("simulated git diff failure");
     expect(existsSync(marker)).toBe(false);
     expect(existsSync(ghLog)).toBe(false);
@@ -288,6 +293,7 @@ describe("per-issue workflow tools", () => {
         branch: "nightshift/path-check",
         changedFiles: [".github/workflows/evil.yml"],
         testsOk: verified.testsOk,
+        testsRan: verified.testsRan,
         gateStatus: verified.gateStatus,
         passed: verified.passed,
         prNumber: verified.prNumber,
@@ -299,6 +305,7 @@ describe("per-issue workflow tools", () => {
     )) as unknown as IssueResult;
     expect(published.outcome).toBe("path-check-failed");
     expect(published.prUrl).toBeNull();
+    expect(published.testsRan).toBe(false);
     expect(published.note).toContain("simulated git diff failure");
     expect(existsSync(marker)).toBe(false);
     expect(existsSync(ghLog)).toBe(false);
@@ -330,7 +337,7 @@ describe("per-issue workflow tools", () => {
       })
     )) as unknown as IssueResult;
     expect(result.outcome).toBe("gate-failed");
-    expect(result.prUrl).toBeNull();
+    expect(result.prUrl).toBe("https://github.com/owner/repo/pull/8");
     expect(result.note).toContain("still reported");
     expect(result.note).toContain("Draft pull request left open: https://github.com/owner/repo/pull/8");
   });
@@ -357,7 +364,34 @@ describe("per-issue workflow tools", () => {
     const second = (await publish(publishInput({ issueKey: "cap-2" }))) as unknown as Result;
     expect(second.outcome).toBe("pr-cap-reached");
     expect(second.note).toContain("Nightly PR cap (1) reached");
-    expect(second.prUrl).toBeNull();
+    expect(second.prUrl).toBe("https://github.com/owner/repo/pull/7");
+  });
+
+  it("preserves draft PR urls for review-rejected, gate-failed and pr-cap-reached outcomes", async () => {
+    const root = tempDir();
+    const config = mockConfig(root, { maxPrs: 1 });
+    const { tools } = buildIssueWorkflow({ config, logger: createRunLogger(config.runsDir), date: "2026-12-19" });
+    const publish = tools[6]!.execute as unknown as ToolExec;
+
+    const rejected = (await publish(
+      publishInput({ issueKey: "draft-review", review: "REJECT: unrelated", prUrl: "https://github.com/owner/repo/pull/11" })
+    )) as unknown as IssueResult;
+    expect(rejected.outcome).toBe("review-rejected");
+    expect(rejected.prUrl).toBe("https://github.com/owner/repo/pull/11");
+
+    const gate = (await publish(
+      publishInput({ issueKey: "draft-gate", passed: false, gateStatus: "ERROR", prUrl: "https://github.com/owner/repo/pull/12" })
+    )) as unknown as IssueResult;
+    expect(gate.outcome).toBe("gate-failed");
+    expect(gate.prUrl).toBe("https://github.com/owner/repo/pull/12");
+
+    const first = (await publish(publishInput({ issueKey: "draft-cap-0" }))) as unknown as IssueResult;
+    expect(first.outcome).toBe("fixed");
+    const cap = (await publish(
+      publishInput({ issueKey: "draft-cap", prUrl: "https://github.com/owner/repo/pull/13" })
+    )) as unknown as IssueResult;
+    expect(cap.outcome).toBe("pr-cap-reached");
+    expect(cap.prUrl).toBe("https://github.com/owner/repo/pull/13");
   });
 
   it("fails closed in live mode when the reviewer does not clearly approve", async () => {

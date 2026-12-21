@@ -61,9 +61,14 @@ function authHeader(config: Config): Record<string, string> {
   return { Authorization: `Basic ${token}` };
 }
 
-export async function listIssues(config: Config, limit: number): Promise<SonarIssue[]> {
+export interface IssueSearchResult {
+  issues: SonarIssue[];
+  total: number;
+}
+
+export async function listIssuesWithTotal(config: Config, limit: number): Promise<IssueSearchResult> {
   if (config.mock) {
-    return [
+    const issues: SonarIssue[] = [
       {
         key: "mock-issue-1",
         rule: "typescript:S3776",
@@ -92,6 +97,7 @@ export async function listIssues(config: Config, limit: number): Promise<SonarIs
         type: "CODE_SMELL"
       }
     ];
+    return { issues, total: issues.length };
   }
 
   if (!config.sonar.token || !config.sonar.projectKey) {
@@ -115,8 +121,13 @@ export async function listIssues(config: Config, limit: number): Promise<SonarIs
   if (!response.ok) {
     throw new Error(`SonarQube issue search failed: ${response.status} ${await response.text()}`);
   }
-  const body = (await response.json()) as { issues?: SonarIssue[] };
-  return body.issues ?? [];
+  const body = (await response.json()) as { issues?: SonarIssue[]; total?: number };
+  const issues = body.issues ?? [];
+  return { issues, total: typeof body.total === "number" ? body.total : issues.length };
+}
+
+export async function listIssues(config: Config, limit: number): Promise<SonarIssue[]> {
+  return (await listIssuesWithTotal(config, limit)).issues;
 }
 
 /** Which analysis SonarQube should answer for: a branch gate or a pull request's analysis. */

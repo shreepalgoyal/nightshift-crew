@@ -55,6 +55,15 @@ describe("Scout ranking", () => {
     expect(selected.every((issue) => !issue.rule.endsWith(":S7726"))).toBe(true);
   });
 
+  it("records the Sonar total on the plan and scout.plan event", async () => {
+    const root = tempDir();
+    const config = mockConfig(root, { maxIssues: 2 });
+    const logger = createRunLogger(config.runsDir, DATE);
+    const plan = await planNight(config, logger, DATE);
+    expect(plan).toMatchObject({ scanned: 3, total: 3 });
+    expect(logEvents(root).find((event) => event.kind === "scout.plan")).toMatchObject({ scanned: 3, total: 3 });
+  });
+
   it("stays within the cap even when one rule dominates a small night", () => {
     const issues = [
       ...Array.from({ length: 10 }, (_, i) => synthIssue(`r${i}`, "javascript:S7726")),
@@ -188,7 +197,7 @@ describe("plan backfill", () => {
     const settled = await planNight(config, logger, DATE);
     expect(settled.issues).toHaveLength(3);
     const refreshes = logEvents(root).filter((event) => event.kind === "scout.refresh");
-    expect(refreshes[0]).toMatchObject({ added: 1, planned: 3 });
+    expect(refreshes[0]).toMatchObject({ added: 1, planned: 3, total: 3 });
     expect(refreshes[1]).toMatchObject({ added: 0, full: true });
   });
 
