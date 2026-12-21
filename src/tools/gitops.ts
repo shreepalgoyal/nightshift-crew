@@ -10,12 +10,12 @@ export interface CommandResult {
 export function runCommand(
   command: string,
   args: string[],
-  options: { cwd: string; timeoutMs?: number; env?: Record<string, string> }
+  options: { cwd: string; timeoutMs?: number; env?: Record<string, string>; replaceEnv?: boolean }
 ): Promise<CommandResult> {
   return new Promise((resolve) => {
     const child = spawn(command, args, {
       cwd: options.cwd,
-      env: options.env ? { ...process.env, ...options.env } : process.env,
+      env: options.replaceEnv ? options.env : options.env ? { ...process.env, ...options.env } : process.env,
       stdio: ["ignore", "pipe", "pipe"]
     });
     let stdout = "";
@@ -348,6 +348,48 @@ export async function commitAndPush(
   return { committed: true, pushed: true, changedFiles };
 }
 
+/**
+ * Environment variables a test command may inherit. Everything else in the parent process
+ * (tokens, webhooks, API keys) stays out of the test child.
+ */
+const TEST_ENV_ALLOWLIST = [
+  "PATH",
+  "PATHEXT",
+  "HOME",
+  "USERPROFILE",
+  "SystemRoot",
+  "ComSpec",
+  "TMPDIR",
+  "TMP",
+  "TEMP",
+  "LANG",
+  "LC_ALL",
+  "LC_CTYPE",
+  "CI",
+  "NODE_ENV",
+  "NO_COLOR",
+  "FORCE_COLOR",
+  "npm_config_cache",
+  "npm_config_userconfig",
+  "npm_config_offline",
+  "npm_config_prefer_offline",
+  "npm_config_update_notifier",
+  "NPM_CONFIG_CACHE",
+  "NPM_CONFIG_USERCONFIG",
+  "NPM_CONFIG_OFFLINE",
+  "NPM_CONFIG_PREFER_OFFLINE"
+] as const;
+
+/** Build an allowlisted environment for the test child instead of inheriting process.env. */
+function testProcessEnv(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const name of TEST_ENV_ALLOWLIST) {
+    const value = process.env[name];
+    if (value !== undefined) env[name] = value;
+  }
+  return env;
+}
+
 /** Run the configured test command on the current branch. */
 export async function runTests(config: Config): Promise<{ ok: boolean; output: string }> {
   if (config.mock) {
@@ -358,7 +400,9 @@ export async function runTests(config: Config): Promise<{ ok: boolean; output: s
   if (!command) return { ok: false, output: "NIGHTSHIFT_TEST_COMMAND is empty" };
   const result = await runCommand(command, args, {
     cwd: config.repoRoot,
-    timeoutMs: 10 * 60_000
+    timeoutMs: 10 * 60_000,
+    env: testProcessEnv(),
+    replaceEnv: true
   });
   const output = `${result.stdout}\n${result.stderr}`.trim();
   return { ok: result.code === 0, output: output.slice(-4_000) };

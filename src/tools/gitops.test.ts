@@ -363,6 +363,51 @@ describe("live git operations against a temp repo", () => {
     expect(existsSync(join(work, "src-fix.ts"))).toBe(false);
   });
 
+  it("runs the configured test command without leaking parent environment secrets", async () => {
+    const { config, root } = await setup();
+    const binDir = join(root, "bin");
+    mkdirSync(binDir, { recursive: true });
+    const probe = join(binDir, "probe-env");
+    writeFileSync(
+      probe,
+      [
+        "#!/bin/sh",
+        'printf \'SONAR_TOKEN=%s\\n\' "${SONAR_TOKEN-}"',
+        'printf \'GH_TOKEN=%s\\n\' "${GH_TOKEN-}"',
+        'printf \'OPENROUTER_API_KEY=%s\\n\' "${OPENROUTER_API_KEY-}"',
+        'printf \'DISCORD_WEBHOOK_URL=%s\\n\' "${DISCORD_WEBHOOK_URL-}"',
+        'printf \'NS_CANARY_SECRET=%s\\n\' "${NS_CANARY_SECRET-}"',
+        'if [ -n "${PATH-}" ]; then echo "PATH=present"; fi'
+      ].join("\n")
+    );
+    chmodSync(probe, 0o755);
+
+    vi.stubEnv("PATH", `${binDir}:${process.env.PATH}`);
+    vi.stubEnv("SONAR_TOKEN", "fake-sonar-token");
+    vi.stubEnv("GH_TOKEN", "fake-gh-token");
+    vi.stubEnv("OPENROUTER_API_KEY", "fake-openrouter-key");
+    vi.stubEnv("DISCORD_WEBHOOK_URL", "https://example.invalid/fake-webhook");
+    vi.stubEnv("NS_CANARY_SECRET", "fake-canary-secret");
+
+    const result = await runTests({ ...config, testCommand: "probe-env" });
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain("SONAR_TOKEN=\n");
+    expect(result.output).toContain("GH_TOKEN=\n");
+    expect(result.output).toContain("OPENROUTER_API_KEY=\n");
+    expect(result.output).toContain("DISCORD_WEBHOOK_URL=\n");
+    expect(result.output).toContain("NS_CANARY_SECRET=\n");
+    expect(result.output).toContain("PATH=present");
+    for (const secret of [
+      "fake-sonar-token",
+      "fake-gh-token",
+      "fake-openrouter-key",
+      "https://example.invalid/fake-webhook",
+      "fake-canary-secret"
+    ]) {
+      expect(result.output).not.toContain(secret);
+    }
+  });
+
   function writeFakeGh(root: string): string {
     const binDir = join(root, "bin");
     mkdirSync(binDir, { recursive: true });
