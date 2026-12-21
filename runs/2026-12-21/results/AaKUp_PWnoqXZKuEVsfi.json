@@ -1,0 +1,34 @@
+{
+  "issueKey": "AaKUp_PWnoqXZKuEVsfi",
+  "rule": "javascript:S3776",
+  "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+  "file": "src/tgen-generator.js",
+  "outcome": "fixed",
+  "branch": "nightshift/aakup-pwnoqxzkuevsfi",
+  "changedFiles": [
+    "src/tgen-generator.js",
+    "test/test.js"
+  ],
+  "testsOk": true,
+  "gateStatus": "OK",
+  "prUrl": "https://github.com/shreepalgoyal/tgen/pull/3",
+  "review": "APPROVE",
+  "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/3",
+  "characterization": {
+    "files": [
+      "test/test.js"
+    ],
+    "note": ""
+  },
+  "tirion": {
+    "ok": true,
+    "exitCode": 0,
+    "outcome": {
+      "status": "completed"
+    },
+    "sessionId": "sess_dfd08a3e35c32b81",
+    "durationMs": 35092,
+    "finalText": "Extracted the object-colormap normalization logic in `colormap.init` into a new `colormap.normalizeObject` helper in `src/tgen-generator.js`, reducing `init`'s Cognitive Complexity from 21 to 15 while preserving its behavior for rgba item maps, name arrays, reversal, callbacks, and side effects. All 38 existing tests pass, including the `colormap.init` characterization suite."
+  },
+  "at": "2026-12-20T19:06:40.860Z"
+}

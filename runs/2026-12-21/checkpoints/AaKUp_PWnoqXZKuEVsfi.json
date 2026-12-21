@@ -1,0 +1,833 @@
+{
+  "savedAt": "2026-12-20T19:06:40.910Z",
+  "workflowRunId": "workflow_run_baec9624-deb0-4469-bbd2-7b29789fc571",
+  "checkpoint": {
+    "id": "workflow_checkpoint_0f18092f-b4d3-4f01-afe6-d32b4fc07ced",
+    "phase": "finished",
+    "superstep": 9,
+    "createdAt": "2026-12-20T19:06:40.909Z",
+    "completedNodeIds": [
+      "issue",
+      "branch",
+      "characterize",
+      "fix",
+      "diff",
+      "review",
+      "commit",
+      "verify",
+      "publish",
+      "result"
+    ],
+    "scheduledNodeIds": [
+      "issue",
+      "branch",
+      "characterize",
+      "fix",
+      "diff",
+      "review",
+      "commit",
+      "verify",
+      "publish",
+      "result"
+    ],
+    "matchedEdgeIds": [
+      "issue-branch",
+      "branch-characterize",
+      "characterize-fix",
+      "fix-diff",
+      "diff-review",
+      "review-commit",
+      "commit-verify",
+      "verify-publish",
+      "publish-result"
+    ],
+    "nextNodeIds": [],
+    "state": {
+      "input": {
+        "key": "AaKUp_PWnoqXZKuEVsfi",
+        "rule": "javascript:S3776",
+        "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+        "file": "src/tgen-generator.js",
+        "line": 859,
+        "severity": "CRITICAL",
+        "type": "CODE_SMELL"
+      },
+      "nodes": {
+        "issue": {
+          "key": "AaKUp_PWnoqXZKuEVsfi",
+          "rule": "javascript:S3776",
+          "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+          "file": "src/tgen-generator.js",
+          "line": 859,
+          "severity": "CRITICAL",
+          "type": "CODE_SMELL"
+        },
+        "branch": {
+          "id": "tool_call_3f277c1d-c2b3-44bb-9dcb-bd839f1a2a90",
+          "name": "prepare_branch",
+          "ok": true,
+          "content": {
+            "ok": true,
+            "branch": "nightshift/aakup-pwnoqxzkuevsfi",
+            "created": true,
+            "error": ""
+          },
+          "metadata": {
+            "durationMs": 45
+          }
+        },
+        "characterize": {
+          "id": "tool_call_5fd8b68c-4862-4bbe-a9e3-a2af75000fb2",
+          "name": "characterize",
+          "ok": true,
+          "content": {
+            "attempted": true,
+            "ok": true,
+            "committed": true,
+            "files": [
+              "test/test.js"
+            ],
+            "sha": "cd947f8",
+            "reason": "",
+            "finalText": "Added a characterization test suite in `test/test.js` covering `generator.colormap.init` branches: null/undefined reset, default and explicit sizes, named and reversed `!name` colormaps, unknown names, registered colormap callbacks, object-array rgba normalization and rendering, name-array selection, `pickone`, `random`, and non-function callbacks. All 38 tests pass with `npm test` on the unchanged production code.",
+            "sessionId": "sess_75990f1a260116a1",
+            "durationMs": 104552
+          },
+          "metadata": {
+            "durationMs": 105422
+          }
+        },
+        "fix": {
+          "id": "tool_call_c39b7f3c-05a0-4698-8357-90c6e403f506",
+          "name": "tirion_fix",
+          "ok": true,
+          "content": {
+            "ok": true,
+            "exitCode": 0,
+            "outcome": {
+              "status": "completed"
+            },
+            "finalText": "Extracted the object-colormap normalization logic in `colormap.init` into a new `colormap.normalizeObject` helper in `src/tgen-generator.js`, reducing `init`'s Cognitive Complexity from 21 to 15 while preserving its behavior for rgba item maps, name arrays, reversal, callbacks, and side effects. All 38 existing tests pass, including the `colormap.init` characterization suite.",
+            "sessionId": "sess_dfd08a3e35c32b81",
+            "durationMs": 35092,
+            "attempts": 1
+          },
+          "metadata": {
+            "durationMs": 35093
+          }
+        },
+        "diff": {
+          "id": "tool_call_9b8fa2c0-7ef6-43b8-ac7e-cb40656c1c57",
+          "name": "diff_pending",
+          "ok": true,
+          "content": {
+            "diff": "Committed characterization tests (first commit):\ndiff --git a/test/test.js b/test/test.js\nindex 608f6e8..285f619 100644\n--- a/test/test.js\n+++ b/test/test.js\n@@ -452,6 +452,258 @@ describe(\"tgen\", function () {\n     });\n   });\n \n+  describe(\"colormap.init characterization\", function () {\n+    const sampleItems = function () {\n+      return [\n+        { percent: 0, rgba: [0, 0, 0, 255] },\n+        { percent: 50, rgba: [100, 0, 0, 255] },\n+        { percent: 100, rgba: [200, 40, 20, 255] },\n+      ];\n+    };\n+\n+    it(\"resets data, reverse and size for null or undefined colormap\", function () {\n+      const generator = tgen.init(size, size);\n+\n+      generator.colormap.init(\"!fire\", 32);\n+      assert.strictEqual(generator.colormap.size, 32);\n+      assert.strictEqual(generator.colormap.reverse, true);\n+      assert.ok(Array.isArray(generator.colormap.data));\n+\n+      let callbackCalled = false;\n+      const result = generator.colormap.init(\n+        undefined,\n+        undefined,\n+        function () {\n+          callbackCalled = true;\n+        }\n+      );\n+\n+      assert.strictEqual(result, undefined);\n+      assert.strictEqual(callbackCalled, false);\n+      assert.strictEqual(generator.colormap.data, null);\n+      assert.strictEqual(generator.colormap.reverse, false);\n+      assert.strictEqual(generator.colormap.size, size);\n+\n+      generator.colormap.init(\"!fire\", 32);\n+      const nullResult = generator.colormap.init(null, 16);\n+\n+      assert.strictEqual(nullResult, null);\n+      assert.strictEqual(generator.colormap.data, null);\n+      assert.strictEqual(generator.colormap.reverse, false);\n+      assert.strictEqual(generator.colormap.size, 16);\n+    });\n+\n+    it(\"defaults size to generator width and keeps explicit sizes\", function () {\n+      const generator = tgen.init(40, 90);\n+\n+      generator.colormap.init(\"fire\");\n+      assert.strictEqual(generator.colormap.size, 40);\n+      assert.strictEqual(generator.colormap.data.length, 41);\n+\n+      generator.colormap.init(\"fire\", null);\n+      assert.strictEqual(generator.colormap.size, 40);\n+\n+      generator.colormap.init(\"fire\", 12);\n+      assert.strictEqual(generator.colormap.size, 12);\n+      assert.strictEqual(generator.colormap.data.length, 13);\n+    });\n+\n+    it(\"renders a named colormap and a reversed !name colormap\", function () {\n+      const normal = tgen.init(size, size);\n+      const reversed = tgen.init(size, size);\n+      let normalName;\n+      let reversedName;\n+\n+      normal.colormap.init(\"fire\", 8, function (name) {\n+        normalName = name;\n+      });\n+      reversed.colormap.init(\"!fire\", 8, function (name) {\n+        reversedName = name;\n+      });\n+\n+      assert.strictEqual(normalName, \"fire\");\n+      assert.strictEqual(reversedName, \"!fire\");\n+      assert.strictEqual(normal.colormap.reverse, false);\n+      assert.strictEqual(reversed.colormap.reverse, true);\n+      assert.strictEqual(normal.colormap.data.length, 9);\n+      assert.strictEqual(reversed.colormap.data.length, 9);\n+\n+      for (let i = 0; i <= 8; i++) {\n+        assert.deepStrictEqual(\n+          reversed.colormap.data[i],\n+          normal.colormap.data[8 - i]\n+        );\n+      }\n+\n+      reversed.colormap.init(\"fire\", 8);\n+      assert.strictEqual(reversed.colormap.reverse, false);\n+      assert.deepStrictEqual(reversed.colormap.data, normal.colormap.data);\n+    });\n+\n+    it(\"calls callback but leaves data empty for unknown colormap names\", function () {\n+      const generator = tgen.init(size, size);\n+      let calledWith;\n+\n+      generator.colormap.init(\"!not-a-colormap\", 16, function (name) {\n+        calledWith = name;\n+      });\n+\n+      assert.strictEqual(generator.colormap.reverse, true);\n+      assert.strictEqual(generator.colormap.data, null);\n+      assert.strictEqual(generator.colormap.size, 16);\n+      assert.strictEqual(calledWith, \"!not-a-colormap\");\n+    });\n+\n+    it(\"invokes registered colormaps with the raw size argument\", function () {\n+      const name = \"characterization-size\";\n+      const generator = tgen.init(40, 40);\n+      let receivedSize;\n+      let callCount = 0;\n+\n+      tgen.colormap(name, function (sizeArg) {\n+        callCount++;\n+        receivedSize = sizeArg;\n+        return sampleItems();\n+      });\n+\n+      try {\n+        let calledWith;\n+        generator.colormap.init(name, undefined, function (value) {\n+          calledWith = value;\n+        });\n+\n+        assert.strictEqual(callCount, 1);\n+        assert.strictEqual(receivedSize, undefined);\n+        assert.strictEqual(generator.colormap.size, 40);\n+        assert.strictEqual(calledWith, name);\n+        assert.strictEqual(generator.colormap.data.length, 41);\n+        assert.deepStrictEqual(generator.colormap.data[0], [0, 0, 0, 255]);\n+        assert.deepStrictEqual(generator.colormap.data[40], [200, 40, 20, 255]);\n+      } finally {\n+        delete tgen.colormaps[name];\n+      }\n+    });\n+\n+    it(\"normalizes object item rgba and renders the array\", function () {\n+      const generator = tgen.init(size, size);\n+      generator.calc.seed = 11;\n+      const map = [\n+        { percent: 0, rgba: [null, undefined, undefined, undefined] },\n+        { percent: 100, rgba: [200, 100, 50, 255] },\n+      ];\n+      let calledWith;\n+\n+      generator.colormap.init(map, 10, function (value) {\n+        calledWith = value;\n+      });\n+\n+      assert.strictEqual(calledWith, map);\n+      assert.deepStrictEqual(map[0].rgba, [0, 0, 0, 255]);\n+      assert.deepStrictEqual(map[1].rgba, [200, 100, 50, 255]);\n+      assert.strictEqual(generator.colormap.reverse, false);\n+      assert.strictEqual(generator.colormap.data.length, 11);\n+      assert.deepStrictEqual(generator.colormap.data[0], [0, 0, 0, 255]);\n+      assert.deepStrictEqual(generator.colormap.data[5], [100, 50, 25, 255]);\n+      assert.deepStrictEqual(generator.colormap.data[10], [200, 100, 50, 255]);\n+    });\n+\n+    it(\"selects a random name from an array of names\", function () {\n+      const names = [\"fire\", \"ocean\", \"seashore\"];\n+      const chooser = tgen.init(size, size);\n+      chooser.calc.seed = 7;\n+      const expected = chooser.randItemSeed(names);\n+\n+      const generator = tgen.init(size, size);\n+      generator.calc.seed = 7;\n+      let calledWith;\n+\n+      generator.colormap.init(names, 8, function (value) {\n+        calledWith = value;\n+      });\n+\n+      const explicit = tgen.init(size, size);\n+      explicit.colormap.init(expected, 8);\n+\n+      assert.ok(names.includes(calledWith));\n+      assert.strictEqual(calledWith, expected);\n+      assert.strictEqual(generator.colormap.data.length, 9);\n+      assert.deepStrictEqual(generator.colormap.data, explicit.colormap.data);\n+    });\n+\n+    it(\"pickone resolves to a registered colormap name\", function () {\n+      const names = Object.keys(tgen.colormaps);\n+      const chooser = tgen.init(size, size);\n+      chooser.calc.seed = 21;\n+      const expected = chooser.randItemSeed(names);\n+\n+      const generator = tgen.init(size, size);\n+      generator.calc.seed = 21;\n+      let picked;\n+\n+      generator.colormap.init(\"pickone\", 8, function (name) {\n+        picked = name;\n+      });\n+\n+      assert.ok(names.includes(picked));\n+      assert.strictEqual(picked, expected);\n+      assert.strictEqual(generator.colormap.reverse, false);\n+      assert.strictEqual(generator.colormap.data.length, 9);\n+    });\n+\n+    it(\"random builds and renders a deterministic random colormap\", function () {\n+      const expectedGenerator = tgen.init(size, size);\n+      expectedGenerator.calc.seed = 123;\n+      const expectedMap = expectedGenerator.colormap.random();\n+\n+      const generator = tgen.init(size, size);\n+      generator.calc.seed = 123;\n+      let calledWith;\n+\n+      generator.colormap.init(\"random\", 8, function (value) {\n+        calledWith = value;\n+      });\n+\n+      assert.ok(Array.isArray(calledWith));\n+      assert.deepStrictEqual(calledWith, expectedMap);\n+      assert.ok(calledWith.length >= 3 && calledWith.length <= 8);\n+      assert.strictEqual(calledWith[0].percent, 0);\n+      assert.strictEqual(\n+        calledWith[calledWith.length - 1].percent,\n+        100\n+      );\n+\n+      const count = calledWith.length - 1;\n+      for (let i = 0; i <= count; i++) {\n+        const item = calledWith[i];\n+        assert.strictEqual(item.percent, Number.parseInt((i / count) * 100));\n+        assert.strictEqual(item.rgba.length, 4);\n+        for (let c = 0; c < 4; c++) {\n+          assert.ok(Number.isInteger(item.rgba[c]));\n+          assert.ok(item.rgba[c] >= 0 && item.rgba[c] <= 255);\n+        }\n+      }\n+\n+      assert.strictEqual(generator.colormap.reverse, false);\n+      assert.strictEqual(generator.colormap.data.length, 9);\n+      assert.deepStrictEqual(generator.colormap.data[0], calledWith[0].rgba);\n+      assert.deepStrictEqual(\n+        generator.colormap.data[8],\n+        calledWith[count].rgba\n+      );\n+    });\n+\n+    it(\"ignores non-function callbacks\", function () {\n+      const generator = tgen.init(size, size);\n+\n+      assert.doesNotThrow(function () {\n+        generator.colormap.init(\"fire\", 8, \"not a function\");\n+      });\n+\n+      assert.strictEqual(generator.colormap.data.length, 9);\n+      assert.strictEqual(generator.colormap.reverse, false);\n+    });\n+  });\n+\n   describe(\"copy-merge\", function () {\n     it(\"do is chainable\", function () {\n       const generator = tgen.init(size, size);\n\nPending fix diff:\ndiff --git a/src/tgen-generator.js b/src/tgen-generator.js\nindex 14b6a8b..84be43e 100644\n--- a/src/tgen-generator.js\n+++ b/src/tgen-generator.js\n@@ -856,6 +856,25 @@ module.exports = function (tgen) {\n       reverse: false,\n       size: 255,\n \n+      normalizeObject: function (colormap) {\n+        if (typeof colormap[0] == \"object\") {\n+          // by items rgba\n+\n+          let item;\n+\n+          for (const key in colormap) {\n+            item = colormap[key];\n+            item.rgba = generator.rgba(item.rgba);\n+            colormap[key] = item;\n+          }\n+\n+          return colormap;\n+        }\n+\n+        // by name\n+        return generator.randItemSeed(colormap);\n+      },\n+\n       init: function (colormap, size, callback) {\n         this.data = null;\n         this.reverse = false; // must not leak from a previous \"!name\" colormap\n@@ -871,20 +890,7 @@ module.exports = function (tgen) {\n \n         // colormap random by arrays\n         if (typeof colormap == \"object\") {\n-          if (typeof colormap[0] == \"object\") {\n-            // by items rgba\n-\n-            let item;\n-\n-            for (const key in colormap) {\n-              item = colormap[key];\n-              item.rgba = generator.rgba(item.rgba);\n-              colormap[key] = item;\n-            }\n-          } else {\n-            // by name\n-            colormap = generator.randItemSeed(colormap);\n-          }\n+          colormap = this.normalizeObject(colormap);\n         }\n \n         // random"
+          },
+          "metadata": {
+            "durationMs": 31
+          }
+        },
+        "review": {
+          "id": "run_f6a60f9e-2bab-4c0a-9b76-4ad921ec3c60",
+          "agentId": "reviewer",
+          "sessionId": "session_170a5850-eb4f-4192-95ec-1a6f49827ea7",
+          "traceId": "trace_c33dad4a-2821-4013-8c77-0ca2f1a2ec0d",
+          "content": "APPROVE",
+          "toolResults": [],
+          "learningItems": 0,
+          "memoriesWritten": 0
+        },
+        "commit": {
+          "id": "tool_call_d61804da-efab-4635-ba8a-62536de66817",
+          "name": "commit_push",
+          "ok": true,
+          "content": {
+            "committed": true,
+            "pushed": true,
+            "changedFiles": [
+              "src/tgen-generator.js",
+              "test/test.js"
+            ],
+            "deniedPaths": [],
+            "error": ""
+          },
+          "metadata": {
+            "durationMs": 2598
+          }
+        },
+        "verify": {
+          "id": "tool_call_6f6c0264-449a-4e4f-aa6a-beca7b5625d1",
+          "name": "verify_issue",
+          "ok": true,
+          "content": {
+            "passed": true,
+            "testsOk": true,
+            "gateStatus": "OK",
+            "prNumber": 3,
+            "prUrl": "https://github.com/shreepalgoyal/tgen/pull/3",
+            "sonarAfter": "clear",
+            "deniedPaths": [],
+            "output": "tests passed; gate OK; rule no longer reported"
+          },
+          "metadata": {
+            "durationMs": 93012
+          }
+        },
+        "publish": {
+          "id": "tool_call_d695636a-ebaa-4863-91f1-e5d50aa5c9d6",
+          "name": "publish_issue",
+          "ok": true,
+          "content": {
+            "issueKey": "AaKUp_PWnoqXZKuEVsfi",
+            "rule": "javascript:S3776",
+            "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+            "file": "src/tgen-generator.js",
+            "outcome": "fixed",
+            "branch": "nightshift/aakup-pwnoqxzkuevsfi",
+            "changedFiles": [
+              "src/tgen-generator.js",
+              "test/test.js"
+            ],
+            "testsOk": true,
+            "gateStatus": "OK",
+            "prUrl": "https://github.com/shreepalgoyal/tgen/pull/3",
+            "review": "APPROVE",
+            "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/3",
+            "characterization": {
+              "files": [
+                "test/test.js"
+              ],
+              "note": ""
+            },
+            "tirion": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": {
+                "status": "completed"
+              },
+              "sessionId": "sess_dfd08a3e35c32b81",
+              "durationMs": 35092,
+              "finalText": "Extracted the object-colormap normalization logic in `colormap.init` into a new `colormap.normalizeObject` helper in `src/tgen-generator.js`, reducing `init`'s Cognitive Complexity from 21 to 15 while preserving its behavior for rgba item maps, name arrays, reversal, callbacks, and side effects. All 38 existing tests pass, including the `colormap.init` characterization suite."
+            },
+            "at": "2026-12-20T19:06:40.860Z"
+          },
+          "metadata": {
+            "durationMs": 4103
+          }
+        },
+        "result": {
+          "issueKey": "AaKUp_PWnoqXZKuEVsfi",
+          "rule": "javascript:S3776",
+          "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+          "file": "src/tgen-generator.js",
+          "outcome": "fixed",
+          "branch": "nightshift/aakup-pwnoqxzkuevsfi",
+          "changedFiles": [
+            "src/tgen-generator.js",
+            "test/test.js"
+          ],
+          "testsOk": true,
+          "gateStatus": "OK",
+          "prUrl": "https://github.com/shreepalgoyal/tgen/pull/3",
+          "review": "APPROVE",
+          "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/3",
+          "characterization": {
+            "files": [
+              "test/test.js"
+            ],
+            "note": ""
+          },
+          "tirion": {
+            "ok": true,
+            "exitCode": 0,
+            "outcome": {
+              "status": "completed"
+            },
+            "sessionId": "sess_dfd08a3e35c32b81",
+            "durationMs": 35092,
+            "finalText": "Extracted the object-colormap normalization logic in `colormap.init` into a new `colormap.normalizeObject` helper in `src/tgen-generator.js`, reducing `init`'s Cognitive Complexity from 21 to 15 while preserving its behavior for rgba item maps, name arrays, reversal, callbacks, and side effects. All 38 existing tests pass, including the `colormap.init` characterization suite."
+          },
+          "at": "2026-12-20T19:06:40.860Z"
+        }
+      },
+      "steps": [
+        {
+          "nodeId": "issue",
+          "kind": "input",
+          "status": "succeeded",
+          "superstep": 0,
+          "startedAt": "2026-12-20T19:02:37.253Z",
+          "endedAt": "2026-12-20T19:02:37.255Z",
+          "input": {
+            "key": "AaKUp_PWnoqXZKuEVsfi",
+            "rule": "javascript:S3776",
+            "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+            "file": "src/tgen-generator.js",
+            "line": 859,
+            "severity": "CRITICAL",
+            "type": "CODE_SMELL"
+          },
+          "output": {
+            "key": "AaKUp_PWnoqXZKuEVsfi",
+            "rule": "javascript:S3776",
+            "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+            "file": "src/tgen-generator.js",
+            "line": 859,
+            "severity": "CRITICAL",
+            "type": "CODE_SMELL"
+          }
+        },
+        {
+          "nodeId": "branch",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 1,
+          "startedAt": "2026-12-20T19:02:37.257Z",
+          "endedAt": "2026-12-20T19:02:37.304Z",
+          "input": {
+            "key": "AaKUp_PWnoqXZKuEVsfi",
+            "rule": "javascript:S3776",
+            "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+            "file": "src/tgen-generator.js",
+            "line": 859,
+            "severity": "CRITICAL",
+            "type": "CODE_SMELL"
+          },
+          "output": {
+            "id": "tool_call_3f277c1d-c2b3-44bb-9dcb-bd839f1a2a90",
+            "name": "prepare_branch",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "nightshift/aakup-pwnoqxzkuevsfi",
+              "created": true,
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 45
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_3f277c1d-c2b3-44bb-9dcb-bd839f1a2a90",
+            "name": "prepare_branch",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "nightshift/aakup-pwnoqxzkuevsfi",
+              "created": true,
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 45
+            }
+          }
+        },
+        {
+          "nodeId": "characterize",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 2,
+          "startedAt": "2026-12-20T19:02:37.304Z",
+          "endedAt": "2026-12-20T19:04:22.727Z",
+          "input": {
+            "id": "tool_call_3f277c1d-c2b3-44bb-9dcb-bd839f1a2a90",
+            "name": "prepare_branch",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "nightshift/aakup-pwnoqxzkuevsfi",
+              "created": true,
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 45
+            }
+          },
+          "output": {
+            "id": "tool_call_5fd8b68c-4862-4bbe-a9e3-a2af75000fb2",
+            "name": "characterize",
+            "ok": true,
+            "content": {
+              "attempted": true,
+              "ok": true,
+              "committed": true,
+              "files": [
+                "test/test.js"
+              ],
+              "sha": "cd947f8",
+              "reason": "",
+              "finalText": "Added a characterization test suite in `test/test.js` covering `generator.colormap.init` branches: null/undefined reset, default and explicit sizes, named and reversed `!name` colormaps, unknown names, registered colormap callbacks, object-array rgba normalization and rendering, name-array selection, `pickone`, `random`, and non-function callbacks. All 38 tests pass with `npm test` on the unchanged production code.",
+              "sessionId": "sess_75990f1a260116a1",
+              "durationMs": 104552
+            },
+            "metadata": {
+              "durationMs": 105422
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_5fd8b68c-4862-4bbe-a9e3-a2af75000fb2",
+            "name": "characterize",
+            "ok": true,
+            "content": {
+              "attempted": true,
+              "ok": true,
+              "committed": true,
+              "files": [
+                "test/test.js"
+              ],
+              "sha": "cd947f8",
+              "reason": "",
+              "finalText": "Added a characterization test suite in `test/test.js` covering `generator.colormap.init` branches: null/undefined reset, default and explicit sizes, named and reversed `!name` colormaps, unknown names, registered colormap callbacks, object-array rgba normalization and rendering, name-array selection, `pickone`, `random`, and non-function callbacks. All 38 tests pass with `npm test` on the unchanged production code.",
+              "sessionId": "sess_75990f1a260116a1",
+              "durationMs": 104552
+            },
+            "metadata": {
+              "durationMs": 105422
+            }
+          }
+        },
+        {
+          "nodeId": "fix",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 3,
+          "startedAt": "2026-12-20T19:04:22.728Z",
+          "endedAt": "2026-12-20T19:04:57.821Z",
+          "input": {
+            "id": "tool_call_5fd8b68c-4862-4bbe-a9e3-a2af75000fb2",
+            "name": "characterize",
+            "ok": true,
+            "content": {
+              "attempted": true,
+              "ok": true,
+              "committed": true,
+              "files": [
+                "test/test.js"
+              ],
+              "sha": "cd947f8",
+              "reason": "",
+              "finalText": "Added a characterization test suite in `test/test.js` covering `generator.colormap.init` branches: null/undefined reset, default and explicit sizes, named and reversed `!name` colormaps, unknown names, registered colormap callbacks, object-array rgba normalization and rendering, name-array selection, `pickone`, `random`, and non-function callbacks. All 38 tests pass with `npm test` on the unchanged production code.",
+              "sessionId": "sess_75990f1a260116a1",
+              "durationMs": 104552
+            },
+            "metadata": {
+              "durationMs": 105422
+            }
+          },
+          "output": {
+            "id": "tool_call_c39b7f3c-05a0-4698-8357-90c6e403f506",
+            "name": "tirion_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": {
+                "status": "completed"
+              },
+              "finalText": "Extracted the object-colormap normalization logic in `colormap.init` into a new `colormap.normalizeObject` helper in `src/tgen-generator.js`, reducing `init`'s Cognitive Complexity from 21 to 15 while preserving its behavior for rgba item maps, name arrays, reversal, callbacks, and side effects. All 38 existing tests pass, including the `colormap.init` characterization suite.",
+              "sessionId": "sess_dfd08a3e35c32b81",
+              "durationMs": 35092,
+              "attempts": 1
+            },
+            "metadata": {
+              "durationMs": 35093
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_c39b7f3c-05a0-4698-8357-90c6e403f506",
+            "name": "tirion_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": {
+                "status": "completed"
+              },
+              "finalText": "Extracted the object-colormap normalization logic in `colormap.init` into a new `colormap.normalizeObject` helper in `src/tgen-generator.js`, reducing `init`'s Cognitive Complexity from 21 to 15 while preserving its behavior for rgba item maps, name arrays, reversal, callbacks, and side effects. All 38 existing tests pass, including the `colormap.init` characterization suite.",
+              "sessionId": "sess_dfd08a3e35c32b81",
+              "durationMs": 35092,
+              "attempts": 1
+            },
+            "metadata": {
+              "durationMs": 35093
+            }
+          }
+        },
+        {
+          "nodeId": "diff",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 4,
+          "startedAt": "2026-12-20T19:04:57.822Z",
+          "endedAt": "2026-12-20T19:04:57.853Z",
+          "input": {
+            "id": "tool_call_c39b7f3c-05a0-4698-8357-90c6e403f506",
+            "name": "tirion_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": {
+                "status": "completed"
+              },
+              "finalText": "Extracted the object-colormap normalization logic in `colormap.init` into a new `colormap.normalizeObject` helper in `src/tgen-generator.js`, reducing `init`'s Cognitive Complexity from 21 to 15 while preserving its behavior for rgba item maps, name arrays, reversal, callbacks, and side effects. All 38 existing tests pass, including the `colormap.init` characterization suite.",
+              "sessionId": "sess_dfd08a3e35c32b81",
+              "durationMs": 35092,
+              "attempts": 1
+            },
+            "metadata": {
+              "durationMs": 35093
+            }
+          },
+          "output": {
+            "id": "tool_call_9b8fa2c0-7ef6-43b8-ac7e-cb40656c1c57",
+            "name": "diff_pending",
+            "ok": true,
+            "content": {
+              "diff": "Committed characterization tests (first commit):\ndiff --git a/test/test.js b/test/test.js\nindex 608f6e8..285f619 100644\n--- a/test/test.js\n+++ b/test/test.js\n@@ -452,6 +452,258 @@ describe(\"tgen\", function () {\n     });\n   });\n \n+  describe(\"colormap.init characterization\", function () {\n+    const sampleItems = function () {\n+      return [\n+        { percent: 0, rgba: [0, 0, 0, 255] },\n+        { percent: 50, rgba: [100, 0, 0, 255] },\n+        { percent: 100, rgba: [200, 40, 20, 255] },\n+      ];\n+    };\n+\n+    it(\"resets data, reverse and size for null or undefined colormap\", function () {\n+      const generator = tgen.init(size, size);\n+\n+      generator.colormap.init(\"!fire\", 32);\n+      assert.strictEqual(generator.colormap.size, 32);\n+      assert.strictEqual(generator.colormap.reverse, true);\n+      assert.ok(Array.isArray(generator.colormap.data));\n+\n+      let callbackCalled = false;\n+      const result = generator.colormap.init(\n+        undefined,\n+        undefined,\n+        function () {\n+          callbackCalled = true;\n+        }\n+      );\n+\n+      assert.strictEqual(result, undefined);\n+      assert.strictEqual(callbackCalled, false);\n+      assert.strictEqual(generator.colormap.data, null);\n+      assert.strictEqual(generator.colormap.reverse, false);\n+      assert.strictEqual(generator.colormap.size, size);\n+\n+      generator.colormap.init(\"!fire\", 32);\n+      const nullResult = generator.colormap.init(null, 16);\n+\n+      assert.strictEqual(nullResult, null);\n+      assert.strictEqual(generator.colormap.data, null);\n+      assert.strictEqual(generator.colormap.reverse, false);\n+      assert.strictEqual(generator.colormap.size, 16);\n+    });\n+\n+    it(\"defaults size to generator width and keeps explicit sizes\", function () {\n+      const generator = tgen.init(40, 90);\n+\n+      generator.colormap.init(\"fire\");\n+      assert.strictEqual(generator.colormap.size, 40);\n+      assert.strictEqual(generator.colormap.data.length, 41);\n+\n+      generator.colormap.init(\"fire\", null);\n+      assert.strictEqual(generator.colormap.size, 40);\n+\n+      generator.colormap.init(\"fire\", 12);\n+      assert.strictEqual(generator.colormap.size, 12);\n+      assert.strictEqual(generator.colormap.data.length, 13);\n+    });\n+\n+    it(\"renders a named colormap and a reversed !name colormap\", function () {\n+      const normal = tgen.init(size, size);\n+      const reversed = tgen.init(size, size);\n+      let normalName;\n+      let reversedName;\n+\n+      normal.colormap.init(\"fire\", 8, function (name) {\n+        normalName = name;\n+      });\n+      reversed.colormap.init(\"!fire\", 8, function (name) {\n+        reversedName = name;\n+      });\n+\n+      assert.strictEqual(normalName, \"fire\");\n+      assert.strictEqual(reversedName, \"!fire\");\n+      assert.strictEqual(normal.colormap.reverse, false);\n+      assert.strictEqual(reversed.colormap.reverse, true);\n+      assert.strictEqual(normal.colormap.data.length, 9);\n+      assert.strictEqual(reversed.colormap.data.length, 9);\n+\n+      for (let i = 0; i <= 8; i++) {\n+        assert.deepStrictEqual(\n+          reversed.colormap.data[i],\n+          normal.colormap.data[8 - i]\n+        );\n+      }\n+\n+      reversed.colormap.init(\"fire\", 8);\n+      assert.strictEqual(reversed.colormap.reverse, false);\n+      assert.deepStrictEqual(reversed.colormap.data, normal.colormap.data);\n+    });\n+\n+    it(\"calls callback but leaves data empty for unknown colormap names\", function () {\n+      const generator = tgen.init(size, size);\n+      let calledWith;\n+\n+      generator.colormap.init(\"!not-a-colormap\", 16, function (name) {\n+        calledWith = name;\n+      });\n+\n+      assert.strictEqual(generator.colormap.reverse, true);\n+      assert.strictEqual(generator.colormap.data, null);\n+      assert.strictEqual(generator.colormap.size, 16);\n+      assert.strictEqual(calledWith, \"!not-a-colormap\");\n+    });\n+\n+    it(\"invokes registered colormaps with the raw size argument\", function () {\n+      const name = \"characterization-size\";\n+      const generator = tgen.init(40, 40);\n+      let receivedSize;\n+      let callCount = 0;\n+\n+      tgen.colormap(name, function (sizeArg) {\n+        callCount++;\n+        receivedSize = sizeArg;\n+        return sampleItems();\n+      });\n+\n+      try {\n+        let calledWith;\n+        generator.colormap.init(name, undefined, function (value) {\n+          calledWith = value;\n+        });\n+\n+        assert.strictEqual(callCount, 1);\n+        assert.strictEqual(receivedSize, undefined);\n+        assert.strictEqual(generator.colormap.size, 40);\n+        assert.strictEqual(calledWith, name);\n+        assert.strictEqual(generator.colormap.data.length, 41);\n+        assert.deepStrictEqual(generator.colormap.data[0], [0, 0, 0, 255]);\n+        assert.deepStrictEqual(generator.colormap.data[40], [200, 40, 20, 255]);\n+      } finally {\n+        delete tgen.colormaps[name];\n+      }\n+    });\n+\n+    it(\"normalizes object item rgba and renders the array\", function () {\n+      const generator = tgen.init(size, size);\n+      generator.calc.seed = 11;\n+      const map = [\n+        { percent: 0, rgba: [null, undefined, undefined, undefined] },\n+        { percent: 100, rgba: [200, 100, 50, 255] },\n+      ];\n+      let calledWith;\n+\n+      generator.colormap.init(map, 10, function (value) {\n+        calledWith = value;\n+      });\n+\n+      assert.strictEqual(calledWith, map);\n+      assert.deepStrictEqual(map[0].rgba, [0, 0, 0, 255]);\n+      assert.deepStrictEqual(map[1].rgba, [200, 100, 50, 255]);\n+      assert.strictEqual(generator.colormap.reverse, false);\n+      assert.strictEqual(generator.colormap.data.length, 11);\n+      assert.deepStrictEqual(generator.colormap.data[0], [0, 0, 0, 255]);\n+      assert.deepStrictEqual(generator.colormap.data[5], [100, 50, 25, 255]);\n+      assert.deepStrictEqual(generator.colormap.data[10], [200, 100, 50, 255]);\n+    });\n+\n+    it(\"selects a random name from an array of names\", function () {\n+      const names = [\"fire\", \"ocean\", \"seashore\"];\n+      const chooser = tgen.init(size, size);\n+      chooser.calc.seed = 7;\n+      const expected = chooser.randItemSeed(names);\n+\n+      const generator = tgen.init(size, size);\n+      generator.calc.seed = 7;\n+      let calledWith;\n+\n+      generator.colormap.init(names, 8, function (value) {\n+        calledWith = value;\n+      });\n+\n+      const explicit = tgen.init(size, size);\n+      explicit.colormap.init(expected, 8);\n+\n+      assert.ok(names.includes(calledWith));\n+      assert.strictEqual(calledWith, expected);\n+      assert.strictEqual(generator.colormap.data.length, 9);\n+      assert.deepStrictEqual(generator.colormap.data, explicit.colormap.data);\n+    });\n+\n+    it(\"pickone resolves to a registered colormap name\", function () {\n+      const names = Object.keys(tgen.colormaps);\n+      const chooser = tgen.init(size, size);\n+      chooser.calc.seed = 21;\n+      const expected = chooser.randItemSeed(names);\n+\n+      const generator = tgen.init(size, size);\n+      generator.calc.seed = 21;\n+      let picked;\n+\n+      generator.colormap.init(\"pickone\", 8, function (name) {\n+        picked = name;\n+      });\n+\n+      assert.ok(names.includes(picked));\n+      assert.strictEqual(picked, expected);\n+      assert.strictEqual(generator.colormap.reverse, false);\n+      assert.strictEqual(generator.colormap.data.length, 9);\n+    });\n+\n+    it(\"random builds and renders a deterministic random colormap\", function () {\n+      const expectedGenerator = tgen.init(size, size);\n+      expectedGenerator.calc.seed = 123;\n+      const expectedMap = expectedGenerator.colormap.random();\n+\n+      const generator = tgen.init(size, size);\n+      generator.calc.seed = 123;\n+      let calledWith;\n+\n+      generator.colormap.init(\"random\", 8, function (value) {\n+        calledWith = value;\n+      });\n+\n+      assert.ok(Array.isArray(calledWith));\n+      assert.deepStrictEqual(calledWith, expectedMap);\n+      assert.ok(calledWith.length >= 3 && calledWith.length <= 8);\n+      assert.strictEqual(calledWith[0].percent, 0);\n+      assert.strictEqual(\n+        calledWith[calledWith.length - 1].percent,\n+        100\n+      );\n+\n+      const count = calledWith.length - 1;\n+      for (let i = 0; i <= count; i++) {\n+        const item = calledWith[i];\n+        assert.strictEqual(item.percent, Number.parseInt((i / count) * 100));\n+        assert.strictEqual(item.rgba.length, 4);\n+        for (let c = 0; c < 4; c++) {\n+          assert.ok(Number.isInteger(item.rgba[c]));\n+          assert.ok(item.rgba[c] >= 0 && item.rgba[c] <= 255);\n+        }\n+      }\n+\n+      assert.strictEqual(generator.colormap.reverse, false);\n+      assert.strictEqual(generator.colormap.data.length, 9);\n+      assert.deepStrictEqual(generator.colormap.data[0], calledWith[0].rgba);\n+      assert.deepStrictEqual(\n+        generator.colormap.data[8],\n+        calledWith[count].rgba\n+      );\n+    });\n+\n+    it(\"ignores non-function callbacks\", function () {\n+      const generator = tgen.init(size, size);\n+\n+      assert.doesNotThrow(function () {\n+        generator.colormap.init(\"fire\", 8, \"not a function\");\n+      });\n+\n+      assert.strictEqual(generator.colormap.data.length, 9);\n+      assert.strictEqual(generator.colormap.reverse, false);\n+    });\n+  });\n+\n   describe(\"copy-merge\", function () {\n     it(\"do is chainable\", function () {\n       const generator = tgen.init(size, size);\n\nPending fix diff:\ndiff --git a/src/tgen-generator.js b/src/tgen-generator.js\nindex 14b6a8b..84be43e 100644\n--- a/src/tgen-generator.js\n+++ b/src/tgen-generator.js\n@@ -856,6 +856,25 @@ module.exports = function (tgen) {\n       reverse: false,\n       size: 255,\n \n+      normalizeObject: function (colormap) {\n+        if (typeof colormap[0] == \"object\") {\n+          // by items rgba\n+\n+          let item;\n+\n+          for (const key in colormap) {\n+            item = colormap[key];\n+            item.rgba = generator.rgba(item.rgba);\n+            colormap[key] = item;\n+          }\n+\n+          return colormap;\n+        }\n+\n+        // by name\n+        return generator.randItemSeed(colormap);\n+      },\n+\n       init: function (colormap, size, callback) {\n         this.data = null;\n         this.reverse = false; // must not leak from a previous \"!name\" colormap\n@@ -871,20 +890,7 @@ module.exports = function (tgen) {\n \n         // colormap random by arrays\n         if (typeof colormap == \"object\") {\n-          if (typeof colormap[0] == \"object\") {\n-            // by items rgba\n-\n-            let item;\n-\n-            for (const key in colormap) {\n-              item = colormap[key];\n-              item.rgba = generator.rgba(item.rgba);\n-              colormap[key] = item;\n-            }\n-          } else {\n-            // by name\n-            colormap = generator.randItemSeed(colormap);\n-          }\n+          colormap = this.normalizeObject(colormap);\n         }\n \n         // random"
+            },
+            "metadata": {
+              "durationMs": 31
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_9b8fa2c0-7ef6-43b8-ac7e-cb40656c1c57",
+            "name": "diff_pending",
+            "ok": true,
+            "content": {
+              "diff": "Committed characterization tests (first commit):\ndiff --git a/test/test.js b/test/test.js\nindex 608f6e8..285f619 100644\n--- a/test/test.js\n+++ b/test/test.js\n@@ -452,6 +452,258 @@ describe(\"tgen\", function () {\n     });\n   });\n \n+  describe(\"colormap.init characterization\", function () {\n+    const sampleItems = function () {\n+      return [\n+        { percent: 0, rgba: [0, 0, 0, 255] },\n+        { percent: 50, rgba: [100, 0, 0, 255] },\n+        { percent: 100, rgba: [200, 40, 20, 255] },\n+      ];\n+    };\n+\n+    it(\"resets data, reverse and size for null or undefined colormap\", function () {\n+      const generator = tgen.init(size, size);\n+\n+      generator.colormap.init(\"!fire\", 32);\n+      assert.strictEqual(generator.colormap.size, 32);\n+      assert.strictEqual(generator.colormap.reverse, true);\n+      assert.ok(Array.isArray(generator.colormap.data));\n+\n+      let callbackCalled = false;\n+      const result = generator.colormap.init(\n+        undefined,\n+        undefined,\n+        function () {\n+          callbackCalled = true;\n+        }\n+      );\n+\n+      assert.strictEqual(result, undefined);\n+      assert.strictEqual(callbackCalled, false);\n+      assert.strictEqual(generator.colormap.data, null);\n+      assert.strictEqual(generator.colormap.reverse, false);\n+      assert.strictEqual(generator.colormap.size, size);\n+\n+      generator.colormap.init(\"!fire\", 32);\n+      const nullResult = generator.colormap.init(null, 16);\n+\n+      assert.strictEqual(nullResult, null);\n+      assert.strictEqual(generator.colormap.data, null);\n+      assert.strictEqual(generator.colormap.reverse, false);\n+      assert.strictEqual(generator.colormap.size, 16);\n+    });\n+\n+    it(\"defaults size to generator width and keeps explicit sizes\", function () {\n+      const generator = tgen.init(40, 90);\n+\n+      generator.colormap.init(\"fire\");\n+      assert.strictEqual(generator.colormap.size, 40);\n+      assert.strictEqual(generator.colormap.data.length, 41);\n+\n+      generator.colormap.init(\"fire\", null);\n+      assert.strictEqual(generator.colormap.size, 40);\n+\n+      generator.colormap.init(\"fire\", 12);\n+      assert.strictEqual(generator.colormap.size, 12);\n+      assert.strictEqual(generator.colormap.data.length, 13);\n+    });\n+\n+    it(\"renders a named colormap and a reversed !name colormap\", function () {\n+      const normal = tgen.init(size, size);\n+      const reversed = tgen.init(size, size);\n+      let normalName;\n+      let reversedName;\n+\n+      normal.colormap.init(\"fire\", 8, function (name) {\n+        normalName = name;\n+      });\n+      reversed.colormap.init(\"!fire\", 8, function (name) {\n+        reversedName = name;\n+      });\n+\n+      assert.strictEqual(normalName, \"fire\");\n+      assert.strictEqual(reversedName, \"!fire\");\n+      assert.strictEqual(normal.colormap.reverse, false);\n+      assert.strictEqual(reversed.colormap.reverse, true);\n+      assert.strictEqual(normal.colormap.data.length, 9);\n+      assert.strictEqual(reversed.colormap.data.length, 9);\n+\n+      for (let i = 0; i <= 8; i++) {\n+        assert.deepStrictEqual(\n+          reversed.colormap.data[i],\n+          normal.colormap.data[8 - i]\n+        );\n+      }\n+\n+      reversed.colormap.init(\"fire\", 8);\n+      assert.strictEqual(reversed.colormap.reverse, false);\n+      assert.deepStrictEqual(reversed.colormap.data, normal.colormap.data);\n+    });\n+\n+    it(\"calls callback but leaves data empty for unknown colormap names\", function () {\n+      const generator = tgen.init(size, size);\n+      let calledWith;\n+\n+      generator.colormap.init(\"!not-a-colormap\", 16, function (name) {\n+        calledWith = name;\n+      });\n+\n+      assert.strictEqual(generator.colormap.reverse, true);\n+      assert.strictEqual(generator.colormap.data, null);\n+      assert.strictEqual(generator.colormap.size, 16);\n+      assert.strictEqual(calledWith, \"!not-a-colormap\");\n+    });\n+\n+    it(\"invokes registered colormaps with the raw size argument\", function () {\n+      const name = \"characterization-size\";\n+      const generator = tgen.init(40, 40);\n+      let receivedSize;\n+      let callCount = 0;\n+\n+      tgen.colormap(name, function (sizeArg) {\n+        callCount++;\n+        receivedSize = sizeArg;\n+        return sampleItems();\n+      });\n+\n+      try {\n+        let calledWith;\n+        generator.colormap.init(name, undefined, function (value) {\n+          calledWith = value;\n+        });\n+\n+        assert.strictEqual(callCount, 1);\n+        assert.strictEqual(receivedSize, undefined);\n+        assert.strictEqual(generator.colormap.size, 40);\n+        assert.strictEqual(calledWith, name);\n+        assert.strictEqual(generator.colormap.data.length, 41);\n+        assert.deepStrictEqual(generator.colormap.data[0], [0, 0, 0, 255]);\n+        assert.deepStrictEqual(generator.colormap.data[40], [200, 40, 20, 255]);\n+      } finally {\n+        delete tgen.colormaps[name];\n+      }\n+    });\n+\n+    it(\"normalizes object item rgba and renders the array\", function () {\n+      const generator = tgen.init(size, size);\n+      generator.calc.seed = 11;\n+      const map = [\n+        { percent: 0, rgba: [null, undefined, undefined, undefined] },\n+        { percent: 100, rgba: [200, 100, 50, 255] },\n+      ];\n+      let calledWith;\n+\n+      generator.colormap.init(map, 10, function (value) {\n+        calledWith = value;\n+      });\n+\n+      assert.strictEqual(calledWith, map);\n+      assert.deepStrictEqual(map[0].rgba, [0, 0, 0, 255]);\n+      assert.deepStrictEqual(map[1].rgba, [200, 100, 50, 255]);\n+      assert.strictEqual(generator.colormap.reverse, false);\n+      assert.strictEqual(generator.colormap.data.length, 11);\n+      assert.deepStrictEqual(generator.colormap.data[0], [0, 0, 0, 255]);\n+      assert.deepStrictEqual(generator.colormap.data[5], [100, 50, 25, 255]);\n+      assert.deepStrictEqual(generator.colormap.data[10], [200, 100, 50, 255]);\n+    });\n+\n+    it(\"selects a random name from an array of names\", function () {\n+      const names = [\"fire\", \"ocean\", \"seashore\"];\n+      const chooser = tgen.init(size, size);\n+      chooser.calc.seed = 7;\n+      const expected = chooser.randItemSeed(names);\n+\n+      const generator = tgen.init(size, size);\n+      generator.calc.seed = 7;\n+      let calledWith;\n+\n+      generator.colormap.init(names, 8, function (value) {\n+        calledWith = value;\n+      });\n+\n+      const explicit = tgen.init(size, size);\n+      explicit.colormap.init(expected, 8);\n+\n+      assert.ok(names.includes(calledWith));\n+      assert.strictEqual(calledWith, expected);\n+      assert.strictEqual(generator.colormap.data.length, 9);\n+      assert.deepStrictEqual(generator.colormap.data, explicit.colormap.data);\n+    });\n+\n+    it(\"pickone resolves to a registered colormap name\", function () {\n+      const names = Object.keys(tgen.colormaps);\n+      const chooser = tgen.init(size, size);\n+      chooser.calc.seed = 21;\n+      const expected = chooser.randItemSeed(names);\n+\n+      const generator = tgen.init(size, size);\n+      generator.calc.seed = 21;\n+      let picked;\n+\n+      generator.colormap.init(\"pickone\", 8, function (name) {\n+        picked = name;\n+      });\n+\n+      assert.ok(names.includes(picked));\n+      assert.strictEqual(picked, expected);\n+      assert.strictEqual(generator.colormap.reverse, false);\n+      assert.strictEqual(generator.colormap.data.length, 9);\n+    });\n+\n+    it(\"random builds and renders a deterministic random colormap\", function () {\n+      const expectedGenerator = tgen.init(size, size);\n+      expectedGenerator.calc.seed = 123;\n+      const expectedMap = expectedGenerator.colormap.random();\n+\n+      const generator = tgen.init(size, size);\n+      generator.calc.seed = 123;\n+      let calledWith;\n+\n+      generator.colormap.init(\"random\", 8, function (value) {\n+        calledWith = value;\n+      });\n+\n+      assert.ok(Array.isArray(calledWith));\n+      assert.deepStrictEqual(calledWith, expectedMap);\n+      assert.ok(calledWith.length >= 3 && calledWith.length <= 8);\n+      assert.strictEqual(calledWith[0].percent, 0);\n+      assert.strictEqual(\n+        calledWith[calledWith.length - 1].percent,\n+        100\n+      );\n+\n+      const count = calledWith.length - 1;\n+      for (let i = 0; i <= count; i++) {\n+        const item = calledWith[i];\n+        assert.strictEqual(item.percent, Number.parseInt((i / count) * 100));\n+        assert.strictEqual(item.rgba.length, 4);\n+        for (let c = 0; c < 4; c++) {\n+          assert.ok(Number.isInteger(item.rgba[c]));\n+          assert.ok(item.rgba[c] >= 0 && item.rgba[c] <= 255);\n+        }\n+      }\n+\n+      assert.strictEqual(generator.colormap.reverse, false);\n+      assert.strictEqual(generator.colormap.data.length, 9);\n+      assert.deepStrictEqual(generator.colormap.data[0], calledWith[0].rgba);\n+      assert.deepStrictEqual(\n+        generator.colormap.data[8],\n+        calledWith[count].rgba\n+      );\n+    });\n+\n+    it(\"ignores non-function callbacks\", function () {\n+      const generator = tgen.init(size, size);\n+\n+      assert.doesNotThrow(function () {\n+        generator.colormap.init(\"fire\", 8, \"not a function\");\n+      });\n+\n+      assert.strictEqual(generator.colormap.data.length, 9);\n+      assert.strictEqual(generator.colormap.reverse, false);\n+    });\n+  });\n+\n   describe(\"copy-merge\", function () {\n     it(\"do is chainable\", function () {\n       const generator = tgen.init(size, size);\n\nPending fix diff:\ndiff --git a/src/tgen-generator.js b/src/tgen-generator.js\nindex 14b6a8b..84be43e 100644\n--- a/src/tgen-generator.js\n+++ b/src/tgen-generator.js\n@@ -856,6 +856,25 @@ module.exports = function (tgen) {\n       reverse: false,\n       size: 255,\n \n+      normalizeObject: function (colormap) {\n+        if (typeof colormap[0] == \"object\") {\n+          // by items rgba\n+\n+          let item;\n+\n+          for (const key in colormap) {\n+            item = colormap[key];\n+            item.rgba = generator.rgba(item.rgba);\n+            colormap[key] = item;\n+          }\n+\n+          return colormap;\n+        }\n+\n+        // by name\n+        return generator.randItemSeed(colormap);\n+      },\n+\n       init: function (colormap, size, callback) {\n         this.data = null;\n         this.reverse = false; // must not leak from a previous \"!name\" colormap\n@@ -871,20 +890,7 @@ module.exports = function (tgen) {\n \n         // colormap random by arrays\n         if (typeof colormap == \"object\") {\n-          if (typeof colormap[0] == \"object\") {\n-            // by items rgba\n-\n-            let item;\n-\n-            for (const key in colormap) {\n-              item = colormap[key];\n-              item.rgba = generator.rgba(item.rgba);\n-              colormap[key] = item;\n-            }\n-          } else {\n-            // by name\n-            colormap = generator.randItemSeed(colormap);\n-          }\n+          colormap = this.normalizeObject(colormap);\n         }\n \n         // random"
+            },
+            "metadata": {
+              "durationMs": 31
+            }
+          }
+        },
+        {
+          "nodeId": "review",
+          "kind": "agent",
+          "status": "succeeded",
+          "superstep": 5,
+          "startedAt": "2026-12-20T19:04:57.854Z",
+          "endedAt": "2026-12-20T19:05:01.181Z",
+          "input": "Review one autonomous fix.\nIssue AaKUp_PWnoqXZKuEVsfi (javascript:S3776): Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.\nFile: src/tgen-generator.js\nDiff (any committed characterization tests first, then the pending fix):\nCommitted characterization tests (first commit):\ndiff --git a/test/test.js b/test/test.js\nindex 608f6e8..285f619 100644\n--- a/test/test.js\n+++ b/test/test.js\n@@ -452,6 +452,258 @@ describe(\"tgen\", function () {\n     });\n   });\n \n+  describe(\"colormap.init characterization\", function () {\n+    const sampleItems = function () {\n+      return [\n+        { percent: 0, rgba: [0, 0, 0, 255] },\n+        { percent: 50, rgba: [100, 0, 0, 255] },\n+        { percent: 100, rgba: [200, 40, 20, 255] },\n+      ];\n+    };\n+\n+    it(\"resets data, reverse and size for null or undefined colormap\", function () {\n+      const generator = tgen.init(size, size);\n+\n+      generator.colormap.init(\"!fire\", 32);\n+      assert.strictEqual(generator.colormap.size, 32);\n+      assert.strictEqual(generator.colormap.reverse, true);\n+      assert.ok(Array.isArray(generator.colormap.data));\n+\n+      let callbackCalled = false;\n+      const result = generator.colormap.init(\n+        undefined,\n+        undefined,\n+        function () {\n+          callbackCalled = true;\n+        }\n+      );\n+\n+      assert.strictEqual(result, undefined);\n+      assert.strictEqual(callbackCalled, false);\n+      assert.strictEqual(generator.colormap.data, null);\n+      assert.strictEqual(generator.colormap.reverse, false);\n+      assert.strictEqual(generator.colormap.size, size);\n+\n+      generator.colormap.init(\"!fire\", 32);\n+      const nullResult = generator.colormap.init(null, 16);\n+\n+      assert.strictEqual(nullResult, null);\n+      assert.strictEqual(generator.colormap.data, null);\n+      assert.strictEqual(generator.colormap.reverse, false);\n+      assert.strictEqual(generator.colormap.size, 16);\n+    });\n+\n+    it(\"defaults size to generator width and keeps explicit sizes\", function () {\n+      const generator = tgen.init(40, 90);\n+\n+      generator.colormap.init(\"fire\");\n+      assert.strictEqual(generator.colormap.size, 40);\n+      assert.strictEqual(generator.colormap.data.length, 41);\n+\n+      generator.colormap.init(\"fire\", null);\n+      assert.strictEqual(generator.colormap.size, 40);\n+\n+      generator.colormap.init(\"fire\", 12);\n+      assert.strictEqual(generator.colormap.size, 12);\n+      assert.strictEqual(generator.colormap.data.length, 13);\n+    });\n+\n+    it(\"renders a named colormap and a reversed !name colormap\", function () {\n+      const normal = tgen.init(size, size);\n+      const reversed = tgen.init(size, size);\n+      let normalName;\n+      let reversedName;\n+\n+      normal.colormap.init(\"fire\", 8, function (name) {\n+        normalName = name;\n+      });\n+      reversed.colormap.init(\"!fire\", 8, function (name) {\n+        reversedName = name;\n+      });\n+\n+      assert.strictEqual(normalName, \"fire\");\n+      assert.strictEqual(reversedName, \"!fire\");\n+      assert.strictEqual(normal.colormap.reverse, false);\n+      assert.strictEqual(reversed.colormap.reverse, true);\n+      assert.strictEqual(normal.colormap.data.length, 9);\n+      assert.strictEqual(reversed.colormap.data.length, 9);\n+\n+      for (let i = 0; i <= 8; i++) {\n+        assert.deepStrictEqual(\n+          reversed.colormap.data[i],\n+          normal.colormap.data[8 - i]\n+        );\n+      }\n+\n+      reversed.colormap.init(\"fire\", 8);\n+      assert.strictEqual(reversed.colormap.reverse, false);\n+      assert.deepStrictEqual(reversed.colormap.data, normal.colormap.data);\n+    });\n+\n+    it(\"calls callback but leaves data empty for unknown colormap names\", function () {\n+      const generator = tgen.init(size, size);\n+      let calledWith;\n+\n+      generator.colormap.init(\"!not-a-colormap\", 16, function (name) {\n+        calledWith = name;\n+      });\n+\n+      assert.strictEqual(generator.colormap.reverse, true);\n+      assert.strictEqual(generator.colormap.data, null);\n+      assert.strictEqual(generator.colormap.size, 16);\n+      assert.strictEqual(calledWith, \"!not-a-colormap\");\n+    });\n+\n+    it(\"invokes registered colormaps with the raw size argument\", function () {\n+      const name = \"characterization-size\";\n+      const generator = tgen.init(40, 40);\n+      let receivedSize;\n+      let callCount = 0;\n+\n+      tgen.colormap(name, function (sizeArg) {\n+        callCount++;\n+        receivedSize = sizeArg;\n+        return sampleItems();\n+      });\n+\n+      try {\n+        let calledWith;\n+        generator.colormap.init(name, undefined, function (value) {\n+          calledWith = value;\n+        });\n+\n+        assert.strictEqual(callCount, 1);\n+        assert.strictEqual(receivedSize, undefined);\n+        assert.strictEqual(generator.colormap.size, 40);\n+        assert.strictEqual(calledWith, name);\n+        assert.strictEqual(generator.colormap.data.length, 41);\n+        assert.deepStrictEqual(generator.colormap.data[0], [0, 0, 0, 255]);\n+        assert.deepStrictEqual(generator.colormap.data[40], [200, 40, 20, 255]);\n+      } finally {\n+        delete tgen.colormaps[name];\n+      }\n+    });\n+\n+    it(\"normalizes object item rgba and renders the array\", function () {\n+      const generator = tgen.init(size, size);\n+      generator.calc.seed = 11;\n+      const map = [\n+        { percent: 0, rgba: [null, undefined, undefined, undefined] },\n+        { percent: 100, rgba: [200, 100, 50, 255] },\n+      ];\n+      let calledWith;\n+\n+      generator.colormap.init(map, 10, function (value) {\n+        calledWith = value;\n+      });\n+\n+      assert.strictEqual(calledWith, map);\n+      assert.deepStrictEqual(map[0].rgba, [0, 0, 0, 255]);\n+      assert.deepStrictEqual(map[1].rgba, [200, 100, 50, 255]);\n+      assert.strictEqual(generator.colormap.reverse, false);\n+      assert.strictEqual(generator.colormap.data.length, 11);\n+      assert.deepStrictEqual(generator.colormap.data[0], [0, 0, 0, 255]);\n+      assert.deepStrictEqual(generator.colormap.data[5], [100, 50, 25, 255]);\n+      assert.deepStrictEqual(generator.colormap.data[10], [200, 100, 50, 255]);\n+    });\n+\n+    it(\"selects a random name from an array of names\", function () {\n+      const names = [\"fire\", \"ocean\", \"seashore\"];\n+      const chooser = tgen.init(size, size);\n+      chooser.calc.seed = 7;\n+      const expected = chooser.randItemSeed(names);\n+\n+      const generator = tgen.init(size, size);\n+      generator.calc.seed = 7;\n+      let calledWith;\n+\n+      generator.colormap.init(names, 8, function (value) {\n+        calledWith = value;\n+      });\n+\n+      const explicit = tgen.init(size, size);\n+      explicit.colormap.init(expected, 8);\n+\n+      assert.ok(names.includes(calledWith));\n+      assert.strictEqual(calledWith, expected);\n+      assert.strictEqual(generator.colormap.data.length, 9);\n+      assert.deepStrictEqual(generator.colormap.data, explicit.colormap.data);\n+    });\n+\n+    it(\"pickone resolves to a registered colormap name\", function () {\n+      const names = Object.keys(tgen.colormaps);\n+      const chooser = tgen.init(size, size);\n+      chooser.calc.seed = 21;\n+      const expected = chooser.randItemSeed(names);\n+\n+      const generator = tgen.init(size, size);\n+      generator.calc.seed = 21;\n+      let picked;\n+\n+      generator.colormap.init(\"pickone\", 8, function (name) {\n+        picked = name;\n+      });\n+\n+      assert.ok(names.includes(picked));\n+      assert.strictEqual(picked, expected);\n+      assert.strictEqual(generator.colormap.reverse, false);\n+      assert.strictEqual(generator.colormap.data.length, 9);\n+    });\n+\n+    it(\"random builds and renders a deterministic random colormap\", function () {\n+      const expectedGenerator = tgen.init(size, size);\n+      expectedGenerator.calc.seed = 123;\n+      const expectedMap = expectedGenerator.colormap.random();\n+\n+      const generator = tgen.init(size, size);\n+      generator.calc.seed = 123;\n+      let calledWith;\n+\n+      generator.colormap.init(\"random\", 8, function (value) {\n+        calledWith = value;\n+      });\n+\n+      assert.ok(Array.isArray(calledWith));\n+      assert.deepStrictEqual(calledWith, expectedMap);\n+      assert.ok(calledWith.length >= 3 && calledWith.length <= 8);\n+      assert.strictEqual(calledWith[0].percent, 0);\n+      assert.strictEqual(\n+        calledWith[calledWith.length - 1].percent,\n+        100\n+      );\n+\n+      const count = calledWith.length - 1;\n+      for (let i = 0; i <= count; i++) {\n+        const item = calledWith[i];\n+        assert.strictEqual(item.percent, Number.parseInt((i / count) * 100));\n+        assert.strictEqual(item.rgba.length, 4);\n+        for (let c = 0; c < 4; c++) {\n+          assert.ok(Number.isInteger(item.rgba[c]));\n+          assert.ok(item.rgba[c] >= 0 && item.rgba[c] <= 255);\n+        }\n+      }\n+\n+      assert.strictEqual(generator.colormap.reverse, false);\n+      assert.strictEqual(generator.colormap.data.length, 9);\n+      assert.deepStrictEqual(generator.colormap.data[0], calledWith[0].rgba);\n+      assert.deepStrictEqual(\n+        generator.colormap.data[8],\n+        calledWith[count].rgba\n+      );\n+    });\n+\n+    it(\"ignores non-function callbacks\", function () {\n+      const generator = tgen.init(size, size);\n+\n+      assert.doesNotThrow(function () {\n+        generator.colormap.init(\"fire\", 8, \"not a function\");\n+      });\n+\n+      assert.strictEqual(generator.colormap.data.length, 9);\n+      assert.strictEqual(generator.colormap.reverse, false);\n+    });\n+  });\n+\n   describe(\"copy-merge\", function () {\n     it(\"do is chainable\", function () {\n       const generator = tgen.init(size, size);\n\nPending fix diff:\ndiff --git a/src/tgen-generator.js b/src/tgen-generator.js\nindex 14b6a8b..84be43e 100644\n--- a/src/tgen-generator.js\n+++ b/src/tgen-generator.js\n@@ -856,6 +856,25 @@ module.exports = function (tgen) {\n       reverse: false,\n       size: 255,\n \n+      normalizeObject: function (colormap) {\n+        if (typeof colormap[0] == \"object\") {\n+          // by items rgba\n+\n+          let item;\n+\n+          for (const key in colormap) {\n+            item = colormap[key];\n+            item.rgba = generator.rgba(item.rgba);\n+            colormap[key] = item;\n+          }\n+\n+          return colormap;\n+        }\n+\n+        // by name\n+        return generator.randItemSeed(colormap);\n+      },\n+\n       init: function (colormap, size, callback) {\n         this.data = null;\n         this.reverse = false; // must not leak from a previous \"!name\" colormap\n@@ -871,20 +890,7 @@ module.exports = function (tgen) {\n \n         // colormap random by arrays\n         if (typeof colormap == \"object\") {\n-          if (typeof colormap[0] == \"object\") {\n-            // by items rgba\n-\n-            let item;\n-\n-            for (const key in colormap) {\n-              item = colormap[key];\n-              item.rgba = generator.rgba(item.rgba);\n-              colormap[key] = item;\n-            }\n-          } else {\n-            // by name\n-            colormap = generator.randItemSeed(colormap);\n-          }\n+          colormap = this.normalizeObject(colormap);\n         }\n \n         // random\n\nReject if the fix weakens or deletes characterization tests or changes behavior for a code smell. Reply with one line: APPROVE or REJECT: <short reason>.",
+          "output": {
+            "id": "run_f6a60f9e-2bab-4c0a-9b76-4ad921ec3c60",
+            "agentId": "reviewer",
+            "sessionId": "session_170a5850-eb4f-4192-95ec-1a6f49827ea7",
+            "traceId": "trace_c33dad4a-2821-4013-8c77-0ca2f1a2ec0d",
+            "content": "APPROVE",
+            "toolResults": [],
+            "learningItems": 0,
+            "memoriesWritten": 0
+          },
+          "runtimeRunId": "run_f6a60f9e-2bab-4c0a-9b76-4ad921ec3c60",
+          "runtimeTraceId": "trace_c33dad4a-2821-4013-8c77-0ca2f1a2ec0d",
+          "attempts": 1
+        },
+        {
+          "nodeId": "commit",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 6,
+          "startedAt": "2026-12-20T19:05:01.184Z",
+          "endedAt": "2026-12-20T19:05:03.784Z",
+          "input": {
+            "id": "run_f6a60f9e-2bab-4c0a-9b76-4ad921ec3c60",
+            "agentId": "reviewer",
+            "sessionId": "session_170a5850-eb4f-4192-95ec-1a6f49827ea7",
+            "traceId": "trace_c33dad4a-2821-4013-8c77-0ca2f1a2ec0d",
+            "content": "APPROVE",
+            "toolResults": [],
+            "learningItems": 0,
+            "memoriesWritten": 0
+          },
+          "output": {
+            "id": "tool_call_d61804da-efab-4635-ba8a-62536de66817",
+            "name": "commit_push",
+            "ok": true,
+            "content": {
+              "committed": true,
+              "pushed": true,
+              "changedFiles": [
+                "src/tgen-generator.js",
+                "test/test.js"
+              ],
+              "deniedPaths": [],
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 2598
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_d61804da-efab-4635-ba8a-62536de66817",
+            "name": "commit_push",
+            "ok": true,
+            "content": {
+              "committed": true,
+              "pushed": true,
+              "changedFiles": [
+                "src/tgen-generator.js",
+                "test/test.js"
+              ],
+              "deniedPaths": [],
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 2598
+            }
+          }
+        },
+        {
+          "nodeId": "verify",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 7,
+          "startedAt": "2026-12-20T19:05:03.786Z",
+          "endedAt": "2026-12-20T19:06:36.799Z",
+          "input": {
+            "id": "tool_call_d61804da-efab-4635-ba8a-62536de66817",
+            "name": "commit_push",
+            "ok": true,
+            "content": {
+              "committed": true,
+              "pushed": true,
+              "changedFiles": [
+                "src/tgen-generator.js",
+                "test/test.js"
+              ],
+              "deniedPaths": [],
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 2598
+            }
+          },
+          "output": {
+            "id": "tool_call_6f6c0264-449a-4e4f-aa6a-beca7b5625d1",
+            "name": "verify_issue",
+            "ok": true,
+            "content": {
+              "passed": true,
+              "testsOk": true,
+              "gateStatus": "OK",
+              "prNumber": 3,
+              "prUrl": "https://github.com/shreepalgoyal/tgen/pull/3",
+              "sonarAfter": "clear",
+              "deniedPaths": [],
+              "output": "tests passed; gate OK; rule no longer reported"
+            },
+            "metadata": {
+              "durationMs": 93012
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_6f6c0264-449a-4e4f-aa6a-beca7b5625d1",
+            "name": "verify_issue",
+            "ok": true,
+            "content": {
+              "passed": true,
+              "testsOk": true,
+              "gateStatus": "OK",
+              "prNumber": 3,
+              "prUrl": "https://github.com/shreepalgoyal/tgen/pull/3",
+              "sonarAfter": "clear",
+              "deniedPaths": [],
+              "output": "tests passed; gate OK; rule no longer reported"
+            },
+            "metadata": {
+              "durationMs": 93012
+            }
+          }
+        },
+        {
+          "nodeId": "publish",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 8,
+          "startedAt": "2026-12-20T19:06:36.802Z",
+          "endedAt": "2026-12-20T19:06:40.907Z",
+          "input": {
+            "id": "tool_call_6f6c0264-449a-4e4f-aa6a-beca7b5625d1",
+            "name": "verify_issue",
+            "ok": true,
+            "content": {
+              "passed": true,
+              "testsOk": true,
+              "gateStatus": "OK",
+              "prNumber": 3,
+              "prUrl": "https://github.com/shreepalgoyal/tgen/pull/3",
+              "sonarAfter": "clear",
+              "deniedPaths": [],
+              "output": "tests passed; gate OK; rule no longer reported"
+            },
+            "metadata": {
+              "durationMs": 93012
+            }
+          },
+          "output": {
+            "id": "tool_call_d695636a-ebaa-4863-91f1-e5d50aa5c9d6",
+            "name": "publish_issue",
+            "ok": true,
+            "content": {
+              "issueKey": "AaKUp_PWnoqXZKuEVsfi",
+              "rule": "javascript:S3776",
+              "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+              "file": "src/tgen-generator.js",
+              "outcome": "fixed",
+              "branch": "nightshift/aakup-pwnoqxzkuevsfi",
+              "changedFiles": [
+                "src/tgen-generator.js",
+                "test/test.js"
+              ],
+              "testsOk": true,
+              "gateStatus": "OK",
+              "prUrl": "https://github.com/shreepalgoyal/tgen/pull/3",
+              "review": "APPROVE",
+              "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/3",
+              "characterization": {
+                "files": [
+                  "test/test.js"
+                ],
+                "note": ""
+              },
+              "tirion": {
+                "ok": true,
+                "exitCode": 0,
+                "outcome": {
+                  "status": "completed"
+                },
+                "sessionId": "sess_dfd08a3e35c32b81",
+                "durationMs": 35092,
+                "finalText": "Extracted the object-colormap normalization logic in `colormap.init` into a new `colormap.normalizeObject` helper in `src/tgen-generator.js`, reducing `init`'s Cognitive Complexity from 21 to 15 while preserving its behavior for rgba item maps, name arrays, reversal, callbacks, and side effects. All 38 existing tests pass, including the `colormap.init` characterization suite."
+              },
+              "at": "2026-12-20T19:06:40.860Z"
+            },
+            "metadata": {
+              "durationMs": 4103
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_d695636a-ebaa-4863-91f1-e5d50aa5c9d6",
+            "name": "publish_issue",
+            "ok": true,
+            "content": {
+              "issueKey": "AaKUp_PWnoqXZKuEVsfi",
+              "rule": "javascript:S3776",
+              "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+              "file": "src/tgen-generator.js",
+              "outcome": "fixed",
+              "branch": "nightshift/aakup-pwnoqxzkuevsfi",
+              "changedFiles": [
+                "src/tgen-generator.js",
+                "test/test.js"
+              ],
+              "testsOk": true,
+              "gateStatus": "OK",
+              "prUrl": "https://github.com/shreepalgoyal/tgen/pull/3",
+              "review": "APPROVE",
+              "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/3",
+              "characterization": {
+                "files": [
+                  "test/test.js"
+                ],
+                "note": ""
+              },
+              "tirion": {
+                "ok": true,
+                "exitCode": 0,
+                "outcome": {
+                  "status": "completed"
+                },
+                "sessionId": "sess_dfd08a3e35c32b81",
+                "durationMs": 35092,
+                "finalText": "Extracted the object-colormap normalization logic in `colormap.init` into a new `colormap.normalizeObject` helper in `src/tgen-generator.js`, reducing `init`'s Cognitive Complexity from 21 to 15 while preserving its behavior for rgba item maps, name arrays, reversal, callbacks, and side effects. All 38 existing tests pass, including the `colormap.init` characterization suite."
+              },
+              "at": "2026-12-20T19:06:40.860Z"
+            },
+            "metadata": {
+              "durationMs": 4103
+            }
+          }
+        },
+        {
+          "nodeId": "result",
+          "kind": "output",
+          "status": "succeeded",
+          "superstep": 9,
+          "startedAt": "2026-12-20T19:06:40.908Z",
+          "endedAt": "2026-12-20T19:06:40.908Z",
+          "input": {
+            "issueKey": "AaKUp_PWnoqXZKuEVsfi",
+            "rule": "javascript:S3776",
+            "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+            "file": "src/tgen-generator.js",
+            "outcome": "fixed",
+            "branch": "nightshift/aakup-pwnoqxzkuevsfi",
+            "changedFiles": [
+              "src/tgen-generator.js",
+              "test/test.js"
+            ],
+            "testsOk": true,
+            "gateStatus": "OK",
+            "prUrl": "https://github.com/shreepalgoyal/tgen/pull/3",
+            "review": "APPROVE",
+            "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/3",
+            "characterization": {
+              "files": [
+                "test/test.js"
+              ],
+              "note": ""
+            },
+            "tirion": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": {
+                "status": "completed"
+              },
+              "sessionId": "sess_dfd08a3e35c32b81",
+              "durationMs": 35092,
+              "finalText": "Extracted the object-colormap normalization logic in `colormap.init` into a new `colormap.normalizeObject` helper in `src/tgen-generator.js`, reducing `init`'s Cognitive Complexity from 21 to 15 while preserving its behavior for rgba item maps, name arrays, reversal, callbacks, and side effects. All 38 existing tests pass, including the `colormap.init` characterization suite."
+            },
+            "at": "2026-12-20T19:06:40.860Z"
+          },
+          "output": {
+            "issueKey": "AaKUp_PWnoqXZKuEVsfi",
+            "rule": "javascript:S3776",
+            "message": "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+            "file": "src/tgen-generator.js",
+            "outcome": "fixed",
+            "branch": "nightshift/aakup-pwnoqxzkuevsfi",
+            "changedFiles": [
+              "src/tgen-generator.js",
+              "test/test.js"
+            ],
+            "testsOk": true,
+            "gateStatus": "OK",
+            "prUrl": "https://github.com/shreepalgoyal/tgen/pull/3",
+            "review": "APPROVE",
+            "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/3",
+            "characterization": {
+              "files": [
+                "test/test.js"
+              ],
+              "note": ""
+            },
+            "tirion": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": {
+                "status": "completed"
+              },
+              "sessionId": "sess_dfd08a3e35c32b81",
+              "durationMs": 35092,
+              "finalText": "Extracted the object-colormap normalization logic in `colormap.init` into a new `colormap.normalizeObject` helper in `src/tgen-generator.js`, reducing `init`'s Cognitive Complexity from 21 to 15 while preserving its behavior for rgba item maps, name arrays, reversal, callbacks, and side effects. All 38 existing tests pass, including the `colormap.init` characterization suite."
+            },
+            "at": "2026-12-20T19:06:40.860Z"
+          }
+        }
+      ]
+    },
+    "graphFingerprint": "2cc3b0131b50a05f17a54f6739ef794c9530d12748e2133de3432a8ce3477b11"
+  }
+}

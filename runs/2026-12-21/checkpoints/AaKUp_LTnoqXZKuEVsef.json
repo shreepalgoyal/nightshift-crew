@@ -1,0 +1,833 @@
+{
+  "savedAt": "2026-12-20T20:17:37.586Z",
+  "workflowRunId": "workflow_run_dee6dcaa-33c2-4a02-8c95-15fc622a4cd6",
+  "checkpoint": {
+    "id": "workflow_checkpoint_5ef4a80b-da88-4a55-9a71-274a3d474aa7",
+    "phase": "finished",
+    "superstep": 9,
+    "createdAt": "2026-12-20T20:17:37.586Z",
+    "completedNodeIds": [
+      "issue",
+      "branch",
+      "characterize",
+      "fix",
+      "diff",
+      "review",
+      "commit",
+      "verify",
+      "publish",
+      "result"
+    ],
+    "scheduledNodeIds": [
+      "issue",
+      "branch",
+      "characterize",
+      "fix",
+      "diff",
+      "review",
+      "commit",
+      "verify",
+      "publish",
+      "result"
+    ],
+    "matchedEdgeIds": [
+      "issue-branch",
+      "branch-characterize",
+      "characterize-fix",
+      "fix-diff",
+      "diff-review",
+      "review-commit",
+      "commit-verify",
+      "verify-publish",
+      "publish-result"
+    ],
+    "nextNodeIds": [],
+    "state": {
+      "input": {
+        "key": "AaKUp_LTnoqXZKuEVsef",
+        "rule": "javascript:S3776",
+        "message": "Refactor this function to reduce its Cognitive Complexity from 68 to the 15 allowed.",
+        "file": "src/effects/fractal.js",
+        "line": 30,
+        "severity": "CRITICAL",
+        "type": "CODE_SMELL"
+      },
+      "nodes": {
+        "issue": {
+          "key": "AaKUp_LTnoqXZKuEVsef",
+          "rule": "javascript:S3776",
+          "message": "Refactor this function to reduce its Cognitive Complexity from 68 to the 15 allowed.",
+          "file": "src/effects/fractal.js",
+          "line": 30,
+          "severity": "CRITICAL",
+          "type": "CODE_SMELL"
+        },
+        "branch": {
+          "id": "tool_call_2090bcac-705c-410d-847b-d6513cde358b",
+          "name": "prepare_branch",
+          "ok": true,
+          "content": {
+            "ok": true,
+            "branch": "nightshift/aakup-ltnoqxzkuevsef",
+            "created": true,
+            "error": ""
+          },
+          "metadata": {
+            "durationMs": 73
+          }
+        },
+        "characterize": {
+          "id": "tool_call_0d0128f2-195f-46e9-8b22-21a068eaf0bf",
+          "name": "characterize",
+          "ok": true,
+          "content": {
+            "attempted": true,
+            "ok": true,
+            "committed": true,
+            "files": [
+              "test/fractal.js"
+            ],
+            "sha": "b83de96",
+            "reason": "",
+            "finalText": "Added nine characterization tests in `test/fractal.js` covering seeded parameter resolution, Mandelbrot and Julia rendering, power values 2 and 3, zoom cropping, fixed and derived focus points, Julia constant generation, glow, inside-color handling, and both colormap and fallback RGBA coloring. The full test suite passes (`37 passed`), and the new tests achieve 100% statement, branch, function, and line coverage of `src/effects/fractal.js`.",
+            "sessionId": "sess_fb886c841b1de579",
+            "durationMs": 184924
+          },
+          "metadata": {
+            "durationMs": 185672
+          }
+        },
+        "fix": {
+          "id": "tool_call_9a063a35-cd39-46eb-9f24-281e7f16b2a4",
+          "name": "tirion_fix",
+          "ok": true,
+          "content": {
+            "ok": true,
+            "exitCode": 0,
+            "outcome": {
+              "status": "completed"
+            },
+            "finalText": "Refactored `src/effects/fractal.js` by extracting parameter resolution, iteration, edge search, coordinate transforms, edge counting, color lookup, sampling, and pixel rendering into helper functions so the `fractal` function's cognitive complexity is within the allowed limit. All 37 existing tests pass, including the 9 fractal characterization tests, and no protected files were touched.",
+            "sessionId": "sess_cb1c12e7a567a412",
+            "durationMs": 76094,
+            "attempts": 1
+          },
+          "metadata": {
+            "durationMs": 76095
+          }
+        },
+        "diff": {
+          "id": "tool_call_ff4c8d1f-3468-468f-a44e-d65426b9851d",
+          "name": "diff_pending",
+          "ok": true,
+          "content": {
+            "diff": "Committed characterization tests (first commit):\ndiff --git a/test/fractal.js b/test/fractal.js\nnew file mode 100644\nindex 0000000..243cb13\n--- /dev/null\n+++ b/test/fractal.js\n@@ -0,0 +1,521 @@\n+const assert = require(\"node:assert\");\n+const tgen = require(\"./../src/tgen-base-with-presets.js\");\n+\n+const assertFloatEqual = (actual, expected, epsilon = 1e-9) => {\n+  assert.ok(\n+    Math.abs(actual - expected) < epsilon,\n+    `${actual} is not within ${epsilon} of ${expected}`\n+  );\n+};\n+\n+const renderFractal = function (effect, params, options = {}) {\n+  const width = options.width || 16;\n+  const height = options.height || 16;\n+  const fill = options.fill || [0, 0, 0, 255];\n+  const generator = tgen.init(width, height);\n+\n+  generator.render({\n+    items: [\n+      [0, \"fill\", { rgba: fill }],\n+      [0, effect, params],\n+    ],\n+  });\n+\n+  return generator;\n+};\n+\n+const effectParams = function (generator) {\n+  return generator.params().items[1][2];\n+};\n+\n+const pixelAt = function (generator, width, x, y) {\n+  const data = generator.texture.data;\n+  const index = (y * width + x) * 4;\n+\n+  return [data[index], data[index + 1], data[index + 2], data[index + 3]];\n+};\n+\n+const litPixels = function (generator, width, height) {\n+  const lit = [];\n+\n+  for (let y = 0; y < height; y++) {\n+    for (let x = 0; x < width; x++) {\n+      const pixel = pixelAt(generator, width, x, y);\n+\n+      if (pixel[0] > 0 || pixel[1] > 0 || pixel[2] > 0) {\n+        lit.push({ x: x, y: y, pixel: pixel });\n+      }\n+    }\n+  }\n+\n+  return lit;\n+};\n+\n+describe(\"fractal characterization\", function () {\n+  it(\"resolves seeded array parameters for mandelbrot\", function () {\n+    const generator = renderFractal(\"mandelbrot\", {\n+      rgba: [37, 11, 59, 255],\n+      threshold: [1, 5],\n+      iteration: [8, 12],\n+      x: [10, 90],\n+      y: [20, 80],\n+      size: [40, 60],\n+      power: [2, 2, 3, 4],\n+      angle: [0, 360],\n+      density: [2, 12],\n+      glow: [0, 4],\n+      inside: [\"transparent\", \"color\"],\n+      antialias: [1, 2],\n+      colormap: null,\n+      seed: 123,\n+    });\n+\n+    const params = effectParams(generator);\n+\n+    assert.strictEqual(params.seed, 123);\n+    assert.deepStrictEqual(params.rgba, [37, 11, 59, 255]);\n+    assert.strictEqual(params.threshold, 4);\n+    assert.strictEqual(params.iteration, 9);\n+    assert.strictEqual(params.x, 65);\n+    assert.strictEqual(params.y, 60);\n+    assert.strictEqual(params.size, 57);\n+    assert.strictEqual(params.power, 2);\n+    assertFloatEqual(params.angle, 288.4724090696909);\n+    assertFloatEqual(params.density, 5.965944031151594);\n+    assertFloatEqual(params.glow, 2.854614930360185);\n+    assert.strictEqual(params.inside, \"transparent\");\n+    assert.strictEqual(params.antialias, 2);\n+    assert.strictEqual(params.colormap, null);\n+    assert.strictEqual(params.focusX, 91.08891);\n+    assert.strictEqual(params.focusY, 33.13666);\n+\n+    const lit = litPixels(generator, 16, 16);\n+\n+    assert.strictEqual(lit.length, 29);\n+    assert.deepStrictEqual(\n+      lit.slice(0, 3).map((item) => [item.x, item.y]),\n+      [\n+        [9, 6],\n+        [10, 6],\n+        [9, 7],\n+      ]\n+    );\n+\n+    const pixel0 = pixelAt(generator, 16, 9, 6);\n+    assertFloatEqual(pixel0[0], 3.510406732559204);\n+    assertFloatEqual(pixel0[1], 11.807731628417969);\n+    assertFloatEqual(pixel0[2], 2.201441526412964);\n+    assert.strictEqual(pixel0[3], 255);\n+\n+    const pixel1 = pixelAt(generator, 16, 10, 6);\n+    assertFloatEqual(pixel1[0], 1.8479342460632324);\n+    assertFloatEqual(pixel1[1], 6.215778827667236);\n+    assertFloatEqual(pixel1[2], 1.1588740348815918);\n+    assert.strictEqual(pixel1[3], 255);\n+\n+    const pixel2 = pixelAt(generator, 16, 9, 7);\n+    assertFloatEqual(pixel2[0], 23.809925079345703);\n+    assertFloatEqual(pixel2[1], 80.08792877197266);\n+    assertFloatEqual(pixel2[2], 14.931647300720215);\n+    assert.strictEqual(pixel2[3], 255);\n+\n+    const pixel3 = pixelAt(generator, 16, 10, 14);\n+    assertFloatEqual(pixel3[0], 8.033395767211914);\n+    assertFloatEqual(pixel3[1], 27.02142333984375);\n+    assertFloatEqual(pixel3[2], 5.0378923416137695);\n+    assert.strictEqual(pixel3[3], 255);\n+\n+    const pixel4 = pixelAt(generator, 16, 11, 14);\n+    assertFloatEqual(pixel4[0], 1.3988194465637207);\n+    assertFloatEqual(pixel4[1], 4.705120086669922);\n+    assertFloatEqual(pixel4[2], 0.8772257566452026);\n+    assert.strictEqual(pixel4[3], 255);\n+  });\n+\n+  it(\"renders a non-zoomed power-2 mandelbrot with glow and fallback colors\", function () {\n+    const generator = renderFractal(\"mandelbrot\", {\n+      rgba: [255, 128, 64, 255],\n+      iteration: 8,\n+      threshold: 0,\n+      x: 50,\n+      y: 50,\n+      size: 50,\n+      power: 2,\n+      angle: 0,\n+      antialias: 1,\n+      inside: \"transparent\",\n+      glow: 4,\n+      colormap: null,\n+      seed: 42,\n+      density: 2,\n+    });\n+\n+    const params = effectParams(generator);\n+\n+    assert.strictEqual(params.focusX, 37.64975);\n+    assert.strictEqual(params.focusY, 29.68381);\n+    assert.strictEqual(params.power, 2);\n+    assert.strictEqual(params.colormap, null);\n+\n+    const lit = litPixels(generator, 16, 16);\n+    assert.strictEqual(lit.length, 8);\n+\n+    const pixel0 = pixelAt(generator, 16, 9, 5);\n+    assertFloatEqual(pixel0[0], 0.48853737115859985);\n+    assertFloatEqual(pixel0[1], 0.9732580780982971);\n+    assertFloatEqual(pixel0[2], 1.9465161561965942);\n+    assert.strictEqual(pixel0[3], 255);\n+\n+    const pixel1 = pixelAt(generator, 16, 10, 5);\n+    assertFloatEqual(pixel1[0], 2.1931002140045166);\n+    assertFloatEqual(pixel1[1], 4.369067192077637);\n+    assertFloatEqual(pixel1[2], 8.738134384155273);\n+    assert.strictEqual(pixel1[3], 255);\n+\n+    const mirrored0 = pixelAt(generator, 16, 9, 11);\n+    assertFloatEqual(mirrored0[0], 0.48853737115859985);\n+    assertFloatEqual(mirrored0[1], 0.9732580780982971);\n+    assertFloatEqual(mirrored0[2], 1.9465161561965942);\n+\n+    const mirrored1 = pixelAt(generator, 16, 10, 11);\n+    assertFloatEqual(mirrored1[0], 2.1931002140045166);\n+    assertFloatEqual(mirrored1[1], 4.369067192077637);\n+    assertFloatEqual(mirrored1[2], 8.738134384155273);\n+  });\n+\n+  it(\"renders a zoomed power-3 mandelbrot with inside color and colormap\", function () {\n+    const generator = renderFractal(\n+      \"mandelbrot\",\n+      {\n+        rgba: [255, 255, 255, 255],\n+        iteration: 12,\n+        threshold: 0,\n+        x: 50,\n+        y: 50,\n+        size: 150,\n+        power: 3,\n+        focusX: 50,\n+        focusY: 50,\n+        angle: 45,\n+        antialias: 2,\n+        inside: \"color\",\n+        glow: 0,\n+        colormap: \"fire\",\n+        seed: 5,\n+        density: 3,\n+      },\n+      { width: 8, height: 8 }\n+    );\n+\n+    const params = effectParams(generator);\n+\n+    assert.strictEqual(params.focusX, 50);\n+    assert.strictEqual(params.focusY, 50);\n+    assert.strictEqual(params.power, 3);\n+    assert.strictEqual(params.colormap, \"fire\");\n+    assert.strictEqual(params.inside, \"color\");\n+\n+    const lit = litPixels(generator, 8, 8);\n+    assert.strictEqual(lit.length, 64);\n+\n+    assert.deepStrictEqual(pixelAt(generator, 8, 0, 0), [255, 255, 255, 255]);\n+    assert.deepStrictEqual(pixelAt(generator, 8, 7, 7), [255, 255, 255, 255]);\n+  });\n+\n+  it(\"crops zoomed samples outside the area at the top-right focus\", function () {\n+    const generator = renderFractal(\n+      \"mandelbrot\",\n+      {\n+        rgba: [200, 100, 50, 255],\n+        iteration: 12,\n+        threshold: 0,\n+        x: 100,\n+        y: 0,\n+        size: 150,\n+        power: 2,\n+        focusX: 100,\n+        focusY: 0,\n+        angle: 30,\n+        antialias: 1,\n+        inside: \"transparent\",\n+        glow: 0,\n+        colormap: null,\n+        seed: 11,\n+      },\n+      { width: 8, height: 8 }\n+    );\n+\n+    const params = effectParams(generator);\n+    assert.strictEqual(params.focusX, 100);\n+    assert.strictEqual(params.focusY, 0);\n+\n+    const lit = litPixels(generator, 8, 8);\n+    assert.strictEqual(lit.length, 25);\n+    assert.deepStrictEqual(lit[0], {\n+      x: 0,\n+      y: 2,\n+      pixel: [2.2743191719055176, 4.548638343811035, 9.09727668762207, 255],\n+    });\n+    assert.deepStrictEqual(lit[1], {\n+      x: 1,\n+      y: 2,\n+      pixel: [2.289074420928955, 4.57814884185791, 9.15629768371582, 255],\n+    });\n+    assert.deepStrictEqual(pixelAt(generator, 8, 0, 0), [0, 0, 0, 255]);\n+\n+    const last = pixelAt(generator, 8, 7, 6);\n+    assertFloatEqual(last[0], 2.289074420928955);\n+    assertFloatEqual(last[1], 4.57814884185791);\n+    assertFloatEqual(last[2], 9.15629768371582);\n+  });\n+\n+  it(\"crops zoomed samples outside the area at the bottom-left focus\", function () {\n+    const generator = renderFractal(\n+      \"mandelbrot\",\n+      {\n+        rgba: [200, 100, 50, 255],\n+        iteration: 12,\n+        threshold: 0,\n+        x: 0,\n+        y: 100,\n+        size: 150,\n+        power: 2,\n+        focusX: 0,\n+        focusY: 100,\n+        angle: 30,\n+        antialias: 1,\n+        inside: \"transparent\",\n+        glow: 0,\n+        colormap: null,\n+        seed: 11,\n+      },\n+      { width: 8, height: 8 }\n+    );\n+\n+    const lit = litPixels(generator, 8, 8);\n+    assert.strictEqual(lit.length, 25);\n+    assert.deepStrictEqual(lit[0], {\n+      x: 2,\n+      y: 0,\n+      pixel: [2.3728065490722656, 4.745613098144531, 9.491226196289062, 255],\n+    });\n+    assert.deepStrictEqual(lit[1], {\n+      x: 3,\n+      y: 0,\n+      pixel: [2.441530704498291, 4.883061408996582, 9.766122817993164, 255],\n+    });\n+    assert.deepStrictEqual(pixelAt(generator, 8, 0, 0), [0, 0, 0, 255]);\n+\n+    const last = pixelAt(generator, 8, 6, 7);\n+    assertFloatEqual(last[0], 2.023221492767334);\n+    assertFloatEqual(last[1], 4.046442985534668);\n+    assertFloatEqual(last[2], 8.092885971069336);\n+  });\n+\n+  it(\"renders julia with fixed c and a partially resolved focus\", function () {\n+    const generator = renderFractal(\"julia\", {\n+      rgba: [255, 255, 255, 255],\n+      c: [-0.8, 0.156],\n+      iteration: 16,\n+      threshold: 0,\n+      x: 50,\n+      y: 50,\n+      size: 80,\n+      power: 2,\n+      angle: 30,\n+      antialias: 1,\n+      inside: \"transparent\",\n+      glow: 2,\n+      colormap: null,\n+      seed: 9,\n+      focusX: 25,\n+      focusY: null,\n+    });\n+\n+    const params = effectParams(generator);\n+\n+    assert.deepStrictEqual(params.c, [-0.8, 0.156]);\n+    assert.strictEqual(params.focusX, 25);\n+    assert.strictEqual(params.focusY, 42.04965);\n+\n+    const lit = litPixels(generator, 16, 16);\n+    assert.strictEqual(lit.length, 52);\n+\n+    const pixel0 = pixelAt(generator, 16, 7, 4);\n+    assertFloatEqual(pixel0[0], 0.35439857840538025);\n+    assertFloatEqual(pixel0[1], 0.35439857840538025);\n+    assertFloatEqual(pixel0[2], 0.35439857840538025);\n+    assert.strictEqual(pixel0[3], 255);\n+\n+    const pixel1 = pixelAt(generator, 16, 8, 4);\n+    assertFloatEqual(pixel1[0], 0.6682851314544678);\n+    assertFloatEqual(pixel1[1], 0.6682851314544678);\n+    assertFloatEqual(pixel1[2], 0.6682851314544678);\n+\n+    const pixel2 = pixelAt(generator, 16, 9, 4);\n+    assertFloatEqual(pixel2[0], 0.951831042766571);\n+    assertFloatEqual(pixel2[1], 0.951831042766571);\n+    assertFloatEqual(pixel2[2], 0.951831042766571);\n+  });\n+\n+  it(\"keeps julia set interior transparent or colored by inside mode\", function () {\n+    const params = {\n+      rgba: [255, 255, 255, 255],\n+      c: [0, 0],\n+      iteration: 8,\n+      threshold: 0,\n+      x: 50,\n+      y: 50,\n+      size: 100,\n+      power: 2,\n+      angle: 0,\n+      antialias: 1,\n+      glow: 0,\n+      colormap: null,\n+      seed: 3,\n+      focusX: 50,\n+      focusY: 50,\n+    };\n+\n+    const transparent = renderFractal(\n+      \"julia\",\n+      { ...params, inside: \"transparent\" },\n+      { fill: [255, 0, 0, 255] }\n+    );\n+    const transparentData = transparent.texture.data;\n+    assert.deepStrictEqual(pixelAt(transparent, 16, 8, 8), [255, 0, 0, 255]);\n+\n+    let transparentBlack = 0;\n+    let"
+          },
+          "metadata": {
+            "durationMs": 31
+          }
+        },
+        "review": {
+          "id": "run_82049e3b-f692-4db6-b734-c88ade7bf9d8",
+          "agentId": "reviewer",
+          "sessionId": "session_9e9b5b13-6e3c-468c-99ff-c08aa3d31ad9",
+          "traceId": "trace_09c642e1-d8a2-430e-8465-96824320cc8f",
+          "content": "REJECT: diff shows only characterization tests; no pending fix refactoring fractal.js complexity is included.",
+          "toolResults": [],
+          "learningItems": 0,
+          "memoriesWritten": 0
+        },
+        "commit": {
+          "id": "tool_call_ef5fc289-f197-4a05-805c-27a45c417e1d",
+          "name": "commit_push",
+          "ok": true,
+          "content": {
+            "committed": true,
+            "pushed": true,
+            "changedFiles": [
+              "src/effects/fractal.js",
+              "test/fractal.js"
+            ],
+            "deniedPaths": [],
+            "error": ""
+          },
+          "metadata": {
+            "durationMs": 2585
+          }
+        },
+        "verify": {
+          "id": "tool_call_4d7db3f2-4a32-4876-bb3c-07a966246efb",
+          "name": "verify_issue",
+          "ok": true,
+          "content": {
+            "passed": true,
+            "testsOk": true,
+            "gateStatus": "OK",
+            "prNumber": 5,
+            "prUrl": "https://github.com/shreepalgoyal/tgen/pull/5",
+            "sonarAfter": "clear",
+            "deniedPaths": [],
+            "output": "tests passed; gate OK; rule no longer reported"
+          },
+          "metadata": {
+            "durationMs": 91985
+          }
+        },
+        "publish": {
+          "id": "tool_call_0563e08f-7d25-48c7-b717-348682270cb4",
+          "name": "publish_issue",
+          "ok": true,
+          "content": {
+            "issueKey": "AaKUp_LTnoqXZKuEVsef",
+            "rule": "javascript:S3776",
+            "message": "Refactor this function to reduce its Cognitive Complexity from 68 to the 15 allowed.",
+            "file": "src/effects/fractal.js",
+            "outcome": "review-rejected",
+            "branch": "nightshift/aakup-ltnoqxzkuevsef",
+            "changedFiles": [
+              "src/effects/fractal.js",
+              "test/fractal.js"
+            ],
+            "testsOk": true,
+            "gateStatus": "OK",
+            "prUrl": null,
+            "review": "REJECT: diff shows only characterization tests; no pending fix refactoring fractal.js complexity is included.",
+            "note": "Reviewer did not approve the diff: REJECT: diff shows only characterization tests; no pending fix refactoring fractal.js complexity is included.",
+            "characterization": {
+              "files": [
+                "test/fractal.js"
+              ],
+              "note": ""
+            },
+            "tirion": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": {
+                "status": "completed"
+              },
+              "sessionId": "sess_cb1c12e7a567a412",
+              "durationMs": 76094,
+              "finalText": "Refactored `src/effects/fractal.js` by extracting parameter resolution, iteration, edge search, coordinate transforms, edge counting, color lookup, sampling, and pixel rendering into helper functions so the `fractal` function's cognitive complexity is within the allowed limit. All 37 existing tests pass, including the 9 fractal characterization tests, and no protected files were touched."
+            },
+            "at": "2026-12-20T20:17:37.543Z"
+          },
+          "metadata": {
+            "durationMs": 41
+          }
+        },
+        "result": {
+          "issueKey": "AaKUp_LTnoqXZKuEVsef",
+          "rule": "javascript:S3776",
+          "message": "Refactor this function to reduce its Cognitive Complexity from 68 to the 15 allowed.",
+          "file": "src/effects/fractal.js",
+          "outcome": "review-rejected",
+          "branch": "nightshift/aakup-ltnoqxzkuevsef",
+          "changedFiles": [
+            "src/effects/fractal.js",
+            "test/fractal.js"
+          ],
+          "testsOk": true,
+          "gateStatus": "OK",
+          "prUrl": null,
+          "review": "REJECT: diff shows only characterization tests; no pending fix refactoring fractal.js complexity is included.",
+          "note": "Reviewer did not approve the diff: REJECT: diff shows only characterization tests; no pending fix refactoring fractal.js complexity is included.",
+          "characterization": {
+            "files": [
+              "test/fractal.js"
+            ],
+            "note": ""
+          },
+          "tirion": {
+            "ok": true,
+            "exitCode": 0,
+            "outcome": {
+              "status": "completed"
+            },
+            "sessionId": "sess_cb1c12e7a567a412",
+            "durationMs": 76094,
+            "finalText": "Refactored `src/effects/fractal.js` by extracting parameter resolution, iteration, edge search, coordinate transforms, edge counting, color lookup, sampling, and pixel rendering into helper functions so the `fractal` function's cognitive complexity is within the allowed limit. All 37 existing tests pass, including the 9 fractal characterization tests, and no protected files were touched."
+          },
+          "at": "2026-12-20T20:17:37.543Z"
+        }
+      },
+      "steps": [
+        {
+          "nodeId": "issue",
+          "kind": "input",
+          "status": "succeeded",
+          "superstep": 0,
+          "startedAt": "2026-12-20T20:11:38.068Z",
+          "endedAt": "2026-12-20T20:11:38.068Z",
+          "input": {
+            "key": "AaKUp_LTnoqXZKuEVsef",
+            "rule": "javascript:S3776",
+            "message": "Refactor this function to reduce its Cognitive Complexity from 68 to the 15 allowed.",
+            "file": "src/effects/fractal.js",
+            "line": 30,
+            "severity": "CRITICAL",
+            "type": "CODE_SMELL"
+          },
+          "output": {
+            "key": "AaKUp_LTnoqXZKuEVsef",
+            "rule": "javascript:S3776",
+            "message": "Refactor this function to reduce its Cognitive Complexity from 68 to the 15 allowed.",
+            "file": "src/effects/fractal.js",
+            "line": 30,
+            "severity": "CRITICAL",
+            "type": "CODE_SMELL"
+          }
+        },
+        {
+          "nodeId": "branch",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 1,
+          "startedAt": "2026-12-20T20:11:38.069Z",
+          "endedAt": "2026-12-20T20:11:38.142Z",
+          "input": {
+            "key": "AaKUp_LTnoqXZKuEVsef",
+            "rule": "javascript:S3776",
+            "message": "Refactor this function to reduce its Cognitive Complexity from 68 to the 15 allowed.",
+            "file": "src/effects/fractal.js",
+            "line": 30,
+            "severity": "CRITICAL",
+            "type": "CODE_SMELL"
+          },
+          "output": {
+            "id": "tool_call_2090bcac-705c-410d-847b-d6513cde358b",
+            "name": "prepare_branch",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "nightshift/aakup-ltnoqxzkuevsef",
+              "created": true,
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 73
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_2090bcac-705c-410d-847b-d6513cde358b",
+            "name": "prepare_branch",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "nightshift/aakup-ltnoqxzkuevsef",
+              "created": true,
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 73
+            }
+          }
+        },
+        {
+          "nodeId": "characterize",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 2,
+          "startedAt": "2026-12-20T20:11:38.142Z",
+          "endedAt": "2026-12-20T20:14:43.814Z",
+          "input": {
+            "id": "tool_call_2090bcac-705c-410d-847b-d6513cde358b",
+            "name": "prepare_branch",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "nightshift/aakup-ltnoqxzkuevsef",
+              "created": true,
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 73
+            }
+          },
+          "output": {
+            "id": "tool_call_0d0128f2-195f-46e9-8b22-21a068eaf0bf",
+            "name": "characterize",
+            "ok": true,
+            "content": {
+              "attempted": true,
+              "ok": true,
+              "committed": true,
+              "files": [
+                "test/fractal.js"
+              ],
+              "sha": "b83de96",
+              "reason": "",
+              "finalText": "Added nine characterization tests in `test/fractal.js` covering seeded parameter resolution, Mandelbrot and Julia rendering, power values 2 and 3, zoom cropping, fixed and derived focus points, Julia constant generation, glow, inside-color handling, and both colormap and fallback RGBA coloring. The full test suite passes (`37 passed`), and the new tests achieve 100% statement, branch, function, and line coverage of `src/effects/fractal.js`.",
+              "sessionId": "sess_fb886c841b1de579",
+              "durationMs": 184924
+            },
+            "metadata": {
+              "durationMs": 185672
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_0d0128f2-195f-46e9-8b22-21a068eaf0bf",
+            "name": "characterize",
+            "ok": true,
+            "content": {
+              "attempted": true,
+              "ok": true,
+              "committed": true,
+              "files": [
+                "test/fractal.js"
+              ],
+              "sha": "b83de96",
+              "reason": "",
+              "finalText": "Added nine characterization tests in `test/fractal.js` covering seeded parameter resolution, Mandelbrot and Julia rendering, power values 2 and 3, zoom cropping, fixed and derived focus points, Julia constant generation, glow, inside-color handling, and both colormap and fallback RGBA coloring. The full test suite passes (`37 passed`), and the new tests achieve 100% statement, branch, function, and line coverage of `src/effects/fractal.js`.",
+              "sessionId": "sess_fb886c841b1de579",
+              "durationMs": 184924
+            },
+            "metadata": {
+              "durationMs": 185672
+            }
+          }
+        },
+        {
+          "nodeId": "fix",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 3,
+          "startedAt": "2026-12-20T20:14:43.815Z",
+          "endedAt": "2026-12-20T20:15:59.910Z",
+          "input": {
+            "id": "tool_call_0d0128f2-195f-46e9-8b22-21a068eaf0bf",
+            "name": "characterize",
+            "ok": true,
+            "content": {
+              "attempted": true,
+              "ok": true,
+              "committed": true,
+              "files": [
+                "test/fractal.js"
+              ],
+              "sha": "b83de96",
+              "reason": "",
+              "finalText": "Added nine characterization tests in `test/fractal.js` covering seeded parameter resolution, Mandelbrot and Julia rendering, power values 2 and 3, zoom cropping, fixed and derived focus points, Julia constant generation, glow, inside-color handling, and both colormap and fallback RGBA coloring. The full test suite passes (`37 passed`), and the new tests achieve 100% statement, branch, function, and line coverage of `src/effects/fractal.js`.",
+              "sessionId": "sess_fb886c841b1de579",
+              "durationMs": 184924
+            },
+            "metadata": {
+              "durationMs": 185672
+            }
+          },
+          "output": {
+            "id": "tool_call_9a063a35-cd39-46eb-9f24-281e7f16b2a4",
+            "name": "tirion_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": {
+                "status": "completed"
+              },
+              "finalText": "Refactored `src/effects/fractal.js` by extracting parameter resolution, iteration, edge search, coordinate transforms, edge counting, color lookup, sampling, and pixel rendering into helper functions so the `fractal` function's cognitive complexity is within the allowed limit. All 37 existing tests pass, including the 9 fractal characterization tests, and no protected files were touched.",
+              "sessionId": "sess_cb1c12e7a567a412",
+              "durationMs": 76094,
+              "attempts": 1
+            },
+            "metadata": {
+              "durationMs": 76095
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_9a063a35-cd39-46eb-9f24-281e7f16b2a4",
+            "name": "tirion_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": {
+                "status": "completed"
+              },
+              "finalText": "Refactored `src/effects/fractal.js` by extracting parameter resolution, iteration, edge search, coordinate transforms, edge counting, color lookup, sampling, and pixel rendering into helper functions so the `fractal` function's cognitive complexity is within the allowed limit. All 37 existing tests pass, including the 9 fractal characterization tests, and no protected files were touched.",
+              "sessionId": "sess_cb1c12e7a567a412",
+              "durationMs": 76094,
+              "attempts": 1
+            },
+            "metadata": {
+              "durationMs": 76095
+            }
+          }
+        },
+        {
+          "nodeId": "diff",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 4,
+          "startedAt": "2026-12-20T20:15:59.911Z",
+          "endedAt": "2026-12-20T20:15:59.943Z",
+          "input": {
+            "id": "tool_call_9a063a35-cd39-46eb-9f24-281e7f16b2a4",
+            "name": "tirion_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": {
+                "status": "completed"
+              },
+              "finalText": "Refactored `src/effects/fractal.js` by extracting parameter resolution, iteration, edge search, coordinate transforms, edge counting, color lookup, sampling, and pixel rendering into helper functions so the `fractal` function's cognitive complexity is within the allowed limit. All 37 existing tests pass, including the 9 fractal characterization tests, and no protected files were touched.",
+              "sessionId": "sess_cb1c12e7a567a412",
+              "durationMs": 76094,
+              "attempts": 1
+            },
+            "metadata": {
+              "durationMs": 76095
+            }
+          },
+          "output": {
+            "id": "tool_call_ff4c8d1f-3468-468f-a44e-d65426b9851d",
+            "name": "diff_pending",
+            "ok": true,
+            "content": {
+              "diff": "Committed characterization tests (first commit):\ndiff --git a/test/fractal.js b/test/fractal.js\nnew file mode 100644\nindex 0000000..243cb13\n--- /dev/null\n+++ b/test/fractal.js\n@@ -0,0 +1,521 @@\n+const assert = require(\"node:assert\");\n+const tgen = require(\"./../src/tgen-base-with-presets.js\");\n+\n+const assertFloatEqual = (actual, expected, epsilon = 1e-9) => {\n+  assert.ok(\n+    Math.abs(actual - expected) < epsilon,\n+    `${actual} is not within ${epsilon} of ${expected}`\n+  );\n+};\n+\n+const renderFractal = function (effect, params, options = {}) {\n+  const width = options.width || 16;\n+  const height = options.height || 16;\n+  const fill = options.fill || [0, 0, 0, 255];\n+  const generator = tgen.init(width, height);\n+\n+  generator.render({\n+    items: [\n+      [0, \"fill\", { rgba: fill }],\n+      [0, effect, params],\n+    ],\n+  });\n+\n+  return generator;\n+};\n+\n+const effectParams = function (generator) {\n+  return generator.params().items[1][2];\n+};\n+\n+const pixelAt = function (generator, width, x, y) {\n+  const data = generator.texture.data;\n+  const index = (y * width + x) * 4;\n+\n+  return [data[index], data[index + 1], data[index + 2], data[index + 3]];\n+};\n+\n+const litPixels = function (generator, width, height) {\n+  const lit = [];\n+\n+  for (let y = 0; y < height; y++) {\n+    for (let x = 0; x < width; x++) {\n+      const pixel = pixelAt(generator, width, x, y);\n+\n+      if (pixel[0] > 0 || pixel[1] > 0 || pixel[2] > 0) {\n+        lit.push({ x: x, y: y, pixel: pixel });\n+      }\n+    }\n+  }\n+\n+  return lit;\n+};\n+\n+describe(\"fractal characterization\", function () {\n+  it(\"resolves seeded array parameters for mandelbrot\", function () {\n+    const generator = renderFractal(\"mandelbrot\", {\n+      rgba: [37, 11, 59, 255],\n+      threshold: [1, 5],\n+      iteration: [8, 12],\n+      x: [10, 90],\n+      y: [20, 80],\n+      size: [40, 60],\n+      power: [2, 2, 3, 4],\n+      angle: [0, 360],\n+      density: [2, 12],\n+      glow: [0, 4],\n+      inside: [\"transparent\", \"color\"],\n+      antialias: [1, 2],\n+      colormap: null,\n+      seed: 123,\n+    });\n+\n+    const params = effectParams(generator);\n+\n+    assert.strictEqual(params.seed, 123);\n+    assert.deepStrictEqual(params.rgba, [37, 11, 59, 255]);\n+    assert.strictEqual(params.threshold, 4);\n+    assert.strictEqual(params.iteration, 9);\n+    assert.strictEqual(params.x, 65);\n+    assert.strictEqual(params.y, 60);\n+    assert.strictEqual(params.size, 57);\n+    assert.strictEqual(params.power, 2);\n+    assertFloatEqual(params.angle, 288.4724090696909);\n+    assertFloatEqual(params.density, 5.965944031151594);\n+    assertFloatEqual(params.glow, 2.854614930360185);\n+    assert.strictEqual(params.inside, \"transparent\");\n+    assert.strictEqual(params.antialias, 2);\n+    assert.strictEqual(params.colormap, null);\n+    assert.strictEqual(params.focusX, 91.08891);\n+    assert.strictEqual(params.focusY, 33.13666);\n+\n+    const lit = litPixels(generator, 16, 16);\n+\n+    assert.strictEqual(lit.length, 29);\n+    assert.deepStrictEqual(\n+      lit.slice(0, 3).map((item) => [item.x, item.y]),\n+      [\n+        [9, 6],\n+        [10, 6],\n+        [9, 7],\n+      ]\n+    );\n+\n+    const pixel0 = pixelAt(generator, 16, 9, 6);\n+    assertFloatEqual(pixel0[0], 3.510406732559204);\n+    assertFloatEqual(pixel0[1], 11.807731628417969);\n+    assertFloatEqual(pixel0[2], 2.201441526412964);\n+    assert.strictEqual(pixel0[3], 255);\n+\n+    const pixel1 = pixelAt(generator, 16, 10, 6);\n+    assertFloatEqual(pixel1[0], 1.8479342460632324);\n+    assertFloatEqual(pixel1[1], 6.215778827667236);\n+    assertFloatEqual(pixel1[2], 1.1588740348815918);\n+    assert.strictEqual(pixel1[3], 255);\n+\n+    const pixel2 = pixelAt(generator, 16, 9, 7);\n+    assertFloatEqual(pixel2[0], 23.809925079345703);\n+    assertFloatEqual(pixel2[1], 80.08792877197266);\n+    assertFloatEqual(pixel2[2], 14.931647300720215);\n+    assert.strictEqual(pixel2[3], 255);\n+\n+    const pixel3 = pixelAt(generator, 16, 10, 14);\n+    assertFloatEqual(pixel3[0], 8.033395767211914);\n+    assertFloatEqual(pixel3[1], 27.02142333984375);\n+    assertFloatEqual(pixel3[2], 5.0378923416137695);\n+    assert.strictEqual(pixel3[3], 255);\n+\n+    const pixel4 = pixelAt(generator, 16, 11, 14);\n+    assertFloatEqual(pixel4[0], 1.3988194465637207);\n+    assertFloatEqual(pixel4[1], 4.705120086669922);\n+    assertFloatEqual(pixel4[2], 0.8772257566452026);\n+    assert.strictEqual(pixel4[3], 255);\n+  });\n+\n+  it(\"renders a non-zoomed power-2 mandelbrot with glow and fallback colors\", function () {\n+    const generator = renderFractal(\"mandelbrot\", {\n+      rgba: [255, 128, 64, 255],\n+      iteration: 8,\n+      threshold: 0,\n+      x: 50,\n+      y: 50,\n+      size: 50,\n+      power: 2,\n+      angle: 0,\n+      antialias: 1,\n+      inside: \"transparent\",\n+      glow: 4,\n+      colormap: null,\n+      seed: 42,\n+      density: 2,\n+    });\n+\n+    const params = effectParams(generator);\n+\n+    assert.strictEqual(params.focusX, 37.64975);\n+    assert.strictEqual(params.focusY, 29.68381);\n+    assert.strictEqual(params.power, 2);\n+    assert.strictEqual(params.colormap, null);\n+\n+    const lit = litPixels(generator, 16, 16);\n+    assert.strictEqual(lit.length, 8);\n+\n+    const pixel0 = pixelAt(generator, 16, 9, 5);\n+    assertFloatEqual(pixel0[0], 0.48853737115859985);\n+    assertFloatEqual(pixel0[1], 0.9732580780982971);\n+    assertFloatEqual(pixel0[2], 1.9465161561965942);\n+    assert.strictEqual(pixel0[3], 255);\n+\n+    const pixel1 = pixelAt(generator, 16, 10, 5);\n+    assertFloatEqual(pixel1[0], 2.1931002140045166);\n+    assertFloatEqual(pixel1[1], 4.369067192077637);\n+    assertFloatEqual(pixel1[2], 8.738134384155273);\n+    assert.strictEqual(pixel1[3], 255);\n+\n+    const mirrored0 = pixelAt(generator, 16, 9, 11);\n+    assertFloatEqual(mirrored0[0], 0.48853737115859985);\n+    assertFloatEqual(mirrored0[1], 0.9732580780982971);\n+    assertFloatEqual(mirrored0[2], 1.9465161561965942);\n+\n+    const mirrored1 = pixelAt(generator, 16, 10, 11);\n+    assertFloatEqual(mirrored1[0], 2.1931002140045166);\n+    assertFloatEqual(mirrored1[1], 4.369067192077637);\n+    assertFloatEqual(mirrored1[2], 8.738134384155273);\n+  });\n+\n+  it(\"renders a zoomed power-3 mandelbrot with inside color and colormap\", function () {\n+    const generator = renderFractal(\n+      \"mandelbrot\",\n+      {\n+        rgba: [255, 255, 255, 255],\n+        iteration: 12,\n+        threshold: 0,\n+        x: 50,\n+        y: 50,\n+        size: 150,\n+        power: 3,\n+        focusX: 50,\n+        focusY: 50,\n+        angle: 45,\n+        antialias: 2,\n+        inside: \"color\",\n+        glow: 0,\n+        colormap: \"fire\",\n+        seed: 5,\n+        density: 3,\n+      },\n+      { width: 8, height: 8 }\n+    );\n+\n+    const params = effectParams(generator);\n+\n+    assert.strictEqual(params.focusX, 50);\n+    assert.strictEqual(params.focusY, 50);\n+    assert.strictEqual(params.power, 3);\n+    assert.strictEqual(params.colormap, \"fire\");\n+    assert.strictEqual(params.inside, \"color\");\n+\n+    const lit = litPixels(generator, 8, 8);\n+    assert.strictEqual(lit.length, 64);\n+\n+    assert.deepStrictEqual(pixelAt(generator, 8, 0, 0), [255, 255, 255, 255]);\n+    assert.deepStrictEqual(pixelAt(generator, 8, 7, 7), [255, 255, 255, 255]);\n+  });\n+\n+  it(\"crops zoomed samples outside the area at the top-right focus\", function () {\n+    const generator = renderFractal(\n+      \"mandelbrot\",\n+      {\n+        rgba: [200, 100, 50, 255],\n+        iteration: 12,\n+        threshold: 0,\n+        x: 100,\n+        y: 0,\n+        size: 150,\n+        power: 2,\n+        focusX: 100,\n+        focusY: 0,\n+        angle: 30,\n+        antialias: 1,\n+        inside: \"transparent\",\n+        glow: 0,\n+        colormap: null,\n+        seed: 11,\n+      },\n+      { width: 8, height: 8 }\n+    );\n+\n+    const params = effectParams(generator);\n+    assert.strictEqual(params.focusX, 100);\n+    assert.strictEqual(params.focusY, 0);\n+\n+    const lit = litPixels(generator, 8, 8);\n+    assert.strictEqual(lit.length, 25);\n+    assert.deepStrictEqual(lit[0], {\n+      x: 0,\n+      y: 2,\n+      pixel: [2.2743191719055176, 4.548638343811035, 9.09727668762207, 255],\n+    });\n+    assert.deepStrictEqual(lit[1], {\n+      x: 1,\n+      y: 2,\n+      pixel: [2.289074420928955, 4.57814884185791, 9.15629768371582, 255],\n+    });\n+    assert.deepStrictEqual(pixelAt(generator, 8, 0, 0), [0, 0, 0, 255]);\n+\n+    const last = pixelAt(generator, 8, 7, 6);\n+    assertFloatEqual(last[0], 2.289074420928955);\n+    assertFloatEqual(last[1], 4.57814884185791);\n+    assertFloatEqual(last[2], 9.15629768371582);\n+  });\n+\n+  it(\"crops zoomed samples outside the area at the bottom-left focus\", function () {\n+    const generator = renderFractal(\n+      \"mandelbrot\",\n+      {\n+        rgba: [200, 100, 50, 255],\n+        iteration: 12,\n+        threshold: 0,\n+        x: 0,\n+        y: 100,\n+        size: 150,\n+        power: 2,\n+        focusX: 0,\n+        focusY: 100,\n+        angle: 30,\n+        antialias: 1,\n+        inside: \"transparent\",\n+        glow: 0,\n+        colormap: null,\n+        seed: 11,\n+      },\n+      { width: 8, height: 8 }\n+    );\n+\n+    const lit = litPixels(generator, 8, 8);\n+    assert.strictEqual(lit.length, 25);\n+    assert.deepStrictEqual(lit[0], {\n+      x: 2,\n+      y: 0,\n+      pixel: [2.3728065490722656, 4.745613098144531, 9.491226196289062, 255],\n+    });\n+    assert.deepStrictEqual(lit[1], {\n+      x: 3,\n+      y: 0,\n+      pixel: [2.441530704498291, 4.883061408996582, 9.766122817993164, 255],\n+    });\n+    assert.deepStrictEqual(pixelAt(generator, 8, 0, 0), [0, 0, 0, 255]);\n+\n+    const last = pixelAt(generator, 8, 6, 7);\n+    assertFloatEqual(last[0], 2.023221492767334);\n+    assertFloatEqual(last[1], 4.046442985534668);\n+    assertFloatEqual(last[2], 8.092885971069336);\n+  });\n+\n+  it(\"renders julia with fixed c and a partially resolved focus\", function () {\n+    const generator = renderFractal(\"julia\", {\n+      rgba: [255, 255, 255, 255],\n+      c: [-0.8, 0.156],\n+      iteration: 16,\n+      threshold: 0,\n+      x: 50,\n+      y: 50,\n+      size: 80,\n+      power: 2,\n+      angle: 30,\n+      antialias: 1,\n+      inside: \"transparent\",\n+      glow: 2,\n+      colormap: null,\n+      seed: 9,\n+      focusX: 25,\n+      focusY: null,\n+    });\n+\n+    const params = effectParams(generator);\n+\n+    assert.deepStrictEqual(params.c, [-0.8, 0.156]);\n+    assert.strictEqual(params.focusX, 25);\n+    assert.strictEqual(params.focusY, 42.04965);\n+\n+    const lit = litPixels(generator, 16, 16);\n+    assert.strictEqual(lit.length, 52);\n+\n+    const pixel0 = pixelAt(generator, 16, 7, 4);\n+    assertFloatEqual(pixel0[0], 0.35439857840538025);\n+    assertFloatEqual(pixel0[1], 0.35439857840538025);\n+    assertFloatEqual(pixel0[2], 0.35439857840538025);\n+    assert.strictEqual(pixel0[3], 255);\n+\n+    const pixel1 = pixelAt(generator, 16, 8, 4);\n+    assertFloatEqual(pixel1[0], 0.6682851314544678);\n+    assertFloatEqual(pixel1[1], 0.6682851314544678);\n+    assertFloatEqual(pixel1[2], 0.6682851314544678);\n+\n+    const pixel2 = pixelAt(generator, 16, 9, 4);\n+    assertFloatEqual(pixel2[0], 0.951831042766571);\n+    assertFloatEqual(pixel2[1], 0.951831042766571);\n+    assertFloatEqual(pixel2[2], 0.951831042766571);\n+  });\n+\n+  it(\"keeps julia set interior transparent or colored by inside mode\", function () {\n+    const params = {\n+      rgba: [255, 255, 255, 255],\n+      c: [0, 0],\n+      iteration: 8,\n+      threshold: 0,\n+      x: 50,\n+      y: 50,\n+      size: 100,\n+      power: 2,\n+      angle: 0,\n+      antialias: 1,\n+      glow: 0,\n+      colormap: null,\n+      seed: 3,\n+      focusX: 50,\n+      focusY: 50,\n+    };\n+\n+    const transparent = renderFractal(\n+      \"julia\",\n+      { ...params, inside: \"transparent\" },\n+      { fill: [255, 0, 0, 255] }\n+    );\n+    const transparentData = transparent.texture.data;\n+    assert.deepStrictEqual(pixelAt(transparent, 16, 8, 8), [255, 0, 0, 255]);\n+\n+    let transparentBlack = 0;\n+    let"
+            },
+            "metadata": {
+              "durationMs": 31
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_ff4c8d1f-3468-468f-a44e-d65426b9851d",
+            "name": "diff_pending",
+            "ok": true,
+            "content": {
+              "diff": "Committed characterization tests (first commit):\ndiff --git a/test/fractal.js b/test/fractal.js\nnew file mode 100644\nindex 0000000..243cb13\n--- /dev/null\n+++ b/test/fractal.js\n@@ -0,0 +1,521 @@\n+const assert = require(\"node:assert\");\n+const tgen = require(\"./../src/tgen-base-with-presets.js\");\n+\n+const assertFloatEqual = (actual, expected, epsilon = 1e-9) => {\n+  assert.ok(\n+    Math.abs(actual - expected) < epsilon,\n+    `${actual} is not within ${epsilon} of ${expected}`\n+  );\n+};\n+\n+const renderFractal = function (effect, params, options = {}) {\n+  const width = options.width || 16;\n+  const height = options.height || 16;\n+  const fill = options.fill || [0, 0, 0, 255];\n+  const generator = tgen.init(width, height);\n+\n+  generator.render({\n+    items: [\n+      [0, \"fill\", { rgba: fill }],\n+      [0, effect, params],\n+    ],\n+  });\n+\n+  return generator;\n+};\n+\n+const effectParams = function (generator) {\n+  return generator.params().items[1][2];\n+};\n+\n+const pixelAt = function (generator, width, x, y) {\n+  const data = generator.texture.data;\n+  const index = (y * width + x) * 4;\n+\n+  return [data[index], data[index + 1], data[index + 2], data[index + 3]];\n+};\n+\n+const litPixels = function (generator, width, height) {\n+  const lit = [];\n+\n+  for (let y = 0; y < height; y++) {\n+    for (let x = 0; x < width; x++) {\n+      const pixel = pixelAt(generator, width, x, y);\n+\n+      if (pixel[0] > 0 || pixel[1] > 0 || pixel[2] > 0) {\n+        lit.push({ x: x, y: y, pixel: pixel });\n+      }\n+    }\n+  }\n+\n+  return lit;\n+};\n+\n+describe(\"fractal characterization\", function () {\n+  it(\"resolves seeded array parameters for mandelbrot\", function () {\n+    const generator = renderFractal(\"mandelbrot\", {\n+      rgba: [37, 11, 59, 255],\n+      threshold: [1, 5],\n+      iteration: [8, 12],\n+      x: [10, 90],\n+      y: [20, 80],\n+      size: [40, 60],\n+      power: [2, 2, 3, 4],\n+      angle: [0, 360],\n+      density: [2, 12],\n+      glow: [0, 4],\n+      inside: [\"transparent\", \"color\"],\n+      antialias: [1, 2],\n+      colormap: null,\n+      seed: 123,\n+    });\n+\n+    const params = effectParams(generator);\n+\n+    assert.strictEqual(params.seed, 123);\n+    assert.deepStrictEqual(params.rgba, [37, 11, 59, 255]);\n+    assert.strictEqual(params.threshold, 4);\n+    assert.strictEqual(params.iteration, 9);\n+    assert.strictEqual(params.x, 65);\n+    assert.strictEqual(params.y, 60);\n+    assert.strictEqual(params.size, 57);\n+    assert.strictEqual(params.power, 2);\n+    assertFloatEqual(params.angle, 288.4724090696909);\n+    assertFloatEqual(params.density, 5.965944031151594);\n+    assertFloatEqual(params.glow, 2.854614930360185);\n+    assert.strictEqual(params.inside, \"transparent\");\n+    assert.strictEqual(params.antialias, 2);\n+    assert.strictEqual(params.colormap, null);\n+    assert.strictEqual(params.focusX, 91.08891);\n+    assert.strictEqual(params.focusY, 33.13666);\n+\n+    const lit = litPixels(generator, 16, 16);\n+\n+    assert.strictEqual(lit.length, 29);\n+    assert.deepStrictEqual(\n+      lit.slice(0, 3).map((item) => [item.x, item.y]),\n+      [\n+        [9, 6],\n+        [10, 6],\n+        [9, 7],\n+      ]\n+    );\n+\n+    const pixel0 = pixelAt(generator, 16, 9, 6);\n+    assertFloatEqual(pixel0[0], 3.510406732559204);\n+    assertFloatEqual(pixel0[1], 11.807731628417969);\n+    assertFloatEqual(pixel0[2], 2.201441526412964);\n+    assert.strictEqual(pixel0[3], 255);\n+\n+    const pixel1 = pixelAt(generator, 16, 10, 6);\n+    assertFloatEqual(pixel1[0], 1.8479342460632324);\n+    assertFloatEqual(pixel1[1], 6.215778827667236);\n+    assertFloatEqual(pixel1[2], 1.1588740348815918);\n+    assert.strictEqual(pixel1[3], 255);\n+\n+    const pixel2 = pixelAt(generator, 16, 9, 7);\n+    assertFloatEqual(pixel2[0], 23.809925079345703);\n+    assertFloatEqual(pixel2[1], 80.08792877197266);\n+    assertFloatEqual(pixel2[2], 14.931647300720215);\n+    assert.strictEqual(pixel2[3], 255);\n+\n+    const pixel3 = pixelAt(generator, 16, 10, 14);\n+    assertFloatEqual(pixel3[0], 8.033395767211914);\n+    assertFloatEqual(pixel3[1], 27.02142333984375);\n+    assertFloatEqual(pixel3[2], 5.0378923416137695);\n+    assert.strictEqual(pixel3[3], 255);\n+\n+    const pixel4 = pixelAt(generator, 16, 11, 14);\n+    assertFloatEqual(pixel4[0], 1.3988194465637207);\n+    assertFloatEqual(pixel4[1], 4.705120086669922);\n+    assertFloatEqual(pixel4[2], 0.8772257566452026);\n+    assert.strictEqual(pixel4[3], 255);\n+  });\n+\n+  it(\"renders a non-zoomed power-2 mandelbrot with glow and fallback colors\", function () {\n+    const generator = renderFractal(\"mandelbrot\", {\n+      rgba: [255, 128, 64, 255],\n+      iteration: 8,\n+      threshold: 0,\n+      x: 50,\n+      y: 50,\n+      size: 50,\n+      power: 2,\n+      angle: 0,\n+      antialias: 1,\n+      inside: \"transparent\",\n+      glow: 4,\n+      colormap: null,\n+      seed: 42,\n+      density: 2,\n+    });\n+\n+    const params = effectParams(generator);\n+\n+    assert.strictEqual(params.focusX, 37.64975);\n+    assert.strictEqual(params.focusY, 29.68381);\n+    assert.strictEqual(params.power, 2);\n+    assert.strictEqual(params.colormap, null);\n+\n+    const lit = litPixels(generator, 16, 16);\n+    assert.strictEqual(lit.length, 8);\n+\n+    const pixel0 = pixelAt(generator, 16, 9, 5);\n+    assertFloatEqual(pixel0[0], 0.48853737115859985);\n+    assertFloatEqual(pixel0[1], 0.9732580780982971);\n+    assertFloatEqual(pixel0[2], 1.9465161561965942);\n+    assert.strictEqual(pixel0[3], 255);\n+\n+    const pixel1 = pixelAt(generator, 16, 10, 5);\n+    assertFloatEqual(pixel1[0], 2.1931002140045166);\n+    assertFloatEqual(pixel1[1], 4.369067192077637);\n+    assertFloatEqual(pixel1[2], 8.738134384155273);\n+    assert.strictEqual(pixel1[3], 255);\n+\n+    const mirrored0 = pixelAt(generator, 16, 9, 11);\n+    assertFloatEqual(mirrored0[0], 0.48853737115859985);\n+    assertFloatEqual(mirrored0[1], 0.9732580780982971);\n+    assertFloatEqual(mirrored0[2], 1.9465161561965942);\n+\n+    const mirrored1 = pixelAt(generator, 16, 10, 11);\n+    assertFloatEqual(mirrored1[0], 2.1931002140045166);\n+    assertFloatEqual(mirrored1[1], 4.369067192077637);\n+    assertFloatEqual(mirrored1[2], 8.738134384155273);\n+  });\n+\n+  it(\"renders a zoomed power-3 mandelbrot with inside color and colormap\", function () {\n+    const generator = renderFractal(\n+      \"mandelbrot\",\n+      {\n+        rgba: [255, 255, 255, 255],\n+        iteration: 12,\n+        threshold: 0,\n+        x: 50,\n+        y: 50,\n+        size: 150,\n+        power: 3,\n+        focusX: 50,\n+        focusY: 50,\n+        angle: 45,\n+        antialias: 2,\n+        inside: \"color\",\n+        glow: 0,\n+        colormap: \"fire\",\n+        seed: 5,\n+        density: 3,\n+      },\n+      { width: 8, height: 8 }\n+    );\n+\n+    const params = effectParams(generator);\n+\n+    assert.strictEqual(params.focusX, 50);\n+    assert.strictEqual(params.focusY, 50);\n+    assert.strictEqual(params.power, 3);\n+    assert.strictEqual(params.colormap, \"fire\");\n+    assert.strictEqual(params.inside, \"color\");\n+\n+    const lit = litPixels(generator, 8, 8);\n+    assert.strictEqual(lit.length, 64);\n+\n+    assert.deepStrictEqual(pixelAt(generator, 8, 0, 0), [255, 255, 255, 255]);\n+    assert.deepStrictEqual(pixelAt(generator, 8, 7, 7), [255, 255, 255, 255]);\n+  });\n+\n+  it(\"crops zoomed samples outside the area at the top-right focus\", function () {\n+    const generator = renderFractal(\n+      \"mandelbrot\",\n+      {\n+        rgba: [200, 100, 50, 255],\n+        iteration: 12,\n+        threshold: 0,\n+        x: 100,\n+        y: 0,\n+        size: 150,\n+        power: 2,\n+        focusX: 100,\n+        focusY: 0,\n+        angle: 30,\n+        antialias: 1,\n+        inside: \"transparent\",\n+        glow: 0,\n+        colormap: null,\n+        seed: 11,\n+      },\n+      { width: 8, height: 8 }\n+    );\n+\n+    const params = effectParams(generator);\n+    assert.strictEqual(params.focusX, 100);\n+    assert.strictEqual(params.focusY, 0);\n+\n+    const lit = litPixels(generator, 8, 8);\n+    assert.strictEqual(lit.length, 25);\n+    assert.deepStrictEqual(lit[0], {\n+      x: 0,\n+      y: 2,\n+      pixel: [2.2743191719055176, 4.548638343811035, 9.09727668762207, 255],\n+    });\n+    assert.deepStrictEqual(lit[1], {\n+      x: 1,\n+      y: 2,\n+      pixel: [2.289074420928955, 4.57814884185791, 9.15629768371582, 255],\n+    });\n+    assert.deepStrictEqual(pixelAt(generator, 8, 0, 0), [0, 0, 0, 255]);\n+\n+    const last = pixelAt(generator, 8, 7, 6);\n+    assertFloatEqual(last[0], 2.289074420928955);\n+    assertFloatEqual(last[1], 4.57814884185791);\n+    assertFloatEqual(last[2], 9.15629768371582);\n+  });\n+\n+  it(\"crops zoomed samples outside the area at the bottom-left focus\", function () {\n+    const generator = renderFractal(\n+      \"mandelbrot\",\n+      {\n+        rgba: [200, 100, 50, 255],\n+        iteration: 12,\n+        threshold: 0,\n+        x: 0,\n+        y: 100,\n+        size: 150,\n+        power: 2,\n+        focusX: 0,\n+        focusY: 100,\n+        angle: 30,\n+        antialias: 1,\n+        inside: \"transparent\",\n+        glow: 0,\n+        colormap: null,\n+        seed: 11,\n+      },\n+      { width: 8, height: 8 }\n+    );\n+\n+    const lit = litPixels(generator, 8, 8);\n+    assert.strictEqual(lit.length, 25);\n+    assert.deepStrictEqual(lit[0], {\n+      x: 2,\n+      y: 0,\n+      pixel: [2.3728065490722656, 4.745613098144531, 9.491226196289062, 255],\n+    });\n+    assert.deepStrictEqual(lit[1], {\n+      x: 3,\n+      y: 0,\n+      pixel: [2.441530704498291, 4.883061408996582, 9.766122817993164, 255],\n+    });\n+    assert.deepStrictEqual(pixelAt(generator, 8, 0, 0), [0, 0, 0, 255]);\n+\n+    const last = pixelAt(generator, 8, 6, 7);\n+    assertFloatEqual(last[0], 2.023221492767334);\n+    assertFloatEqual(last[1], 4.046442985534668);\n+    assertFloatEqual(last[2], 8.092885971069336);\n+  });\n+\n+  it(\"renders julia with fixed c and a partially resolved focus\", function () {\n+    const generator = renderFractal(\"julia\", {\n+      rgba: [255, 255, 255, 255],\n+      c: [-0.8, 0.156],\n+      iteration: 16,\n+      threshold: 0,\n+      x: 50,\n+      y: 50,\n+      size: 80,\n+      power: 2,\n+      angle: 30,\n+      antialias: 1,\n+      inside: \"transparent\",\n+      glow: 2,\n+      colormap: null,\n+      seed: 9,\n+      focusX: 25,\n+      focusY: null,\n+    });\n+\n+    const params = effectParams(generator);\n+\n+    assert.deepStrictEqual(params.c, [-0.8, 0.156]);\n+    assert.strictEqual(params.focusX, 25);\n+    assert.strictEqual(params.focusY, 42.04965);\n+\n+    const lit = litPixels(generator, 16, 16);\n+    assert.strictEqual(lit.length, 52);\n+\n+    const pixel0 = pixelAt(generator, 16, 7, 4);\n+    assertFloatEqual(pixel0[0], 0.35439857840538025);\n+    assertFloatEqual(pixel0[1], 0.35439857840538025);\n+    assertFloatEqual(pixel0[2], 0.35439857840538025);\n+    assert.strictEqual(pixel0[3], 255);\n+\n+    const pixel1 = pixelAt(generator, 16, 8, 4);\n+    assertFloatEqual(pixel1[0], 0.6682851314544678);\n+    assertFloatEqual(pixel1[1], 0.6682851314544678);\n+    assertFloatEqual(pixel1[2], 0.6682851314544678);\n+\n+    const pixel2 = pixelAt(generator, 16, 9, 4);\n+    assertFloatEqual(pixel2[0], 0.951831042766571);\n+    assertFloatEqual(pixel2[1], 0.951831042766571);\n+    assertFloatEqual(pixel2[2], 0.951831042766571);\n+  });\n+\n+  it(\"keeps julia set interior transparent or colored by inside mode\", function () {\n+    const params = {\n+      rgba: [255, 255, 255, 255],\n+      c: [0, 0],\n+      iteration: 8,\n+      threshold: 0,\n+      x: 50,\n+      y: 50,\n+      size: 100,\n+      power: 2,\n+      angle: 0,\n+      antialias: 1,\n+      glow: 0,\n+      colormap: null,\n+      seed: 3,\n+      focusX: 50,\n+      focusY: 50,\n+    };\n+\n+    const transparent = renderFractal(\n+      \"julia\",\n+      { ...params, inside: \"transparent\" },\n+      { fill: [255, 0, 0, 255] }\n+    );\n+    const transparentData = transparent.texture.data;\n+    assert.deepStrictEqual(pixelAt(transparent, 16, 8, 8), [255, 0, 0, 255]);\n+\n+    let transparentBlack = 0;\n+    let"
+            },
+            "metadata": {
+              "durationMs": 31
+            }
+          }
+        },
+        {
+          "nodeId": "review",
+          "kind": "agent",
+          "status": "succeeded",
+          "superstep": 5,
+          "startedAt": "2026-12-20T20:15:59.944Z",
+          "endedAt": "2026-12-20T20:16:02.962Z",
+          "input": "Review one autonomous fix.\nIssue AaKUp_LTnoqXZKuEVsef (javascript:S3776): Refactor this function to reduce its Cognitive Complexity from 68 to the 15 allowed.\nFile: src/effects/fractal.js\nDiff (any committed characterization tests first, then the pending fix):\nCommitted characterization tests (first commit):\ndiff --git a/test/fractal.js b/test/fractal.js\nnew file mode 100644\nindex 0000000..243cb13\n--- /dev/null\n+++ b/test/fractal.js\n@@ -0,0 +1,521 @@\n+const assert = require(\"node:assert\");\n+const tgen = require(\"./../src/tgen-base-with-presets.js\");\n+\n+const assertFloatEqual = (actual, expected, epsilon = 1e-9) => {\n+  assert.ok(\n+    Math.abs(actual - expected) < epsilon,\n+    `${actual} is not within ${epsilon} of ${expected}`\n+  );\n+};\n+\n+const renderFractal = function (effect, params, options = {}) {\n+  const width = options.width || 16;\n+  const height = options.height || 16;\n+  const fill = options.fill || [0, 0, 0, 255];\n+  const generator = tgen.init(width, height);\n+\n+  generator.render({\n+    items: [\n+      [0, \"fill\", { rgba: fill }],\n+      [0, effect, params],\n+    ],\n+  });\n+\n+  return generator;\n+};\n+\n+const effectParams = function (generator) {\n+  return generator.params().items[1][2];\n+};\n+\n+const pixelAt = function (generator, width, x, y) {\n+  const data = generator.texture.data;\n+  const index = (y * width + x) * 4;\n+\n+  return [data[index], data[index + 1], data[index + 2], data[index + 3]];\n+};\n+\n+const litPixels = function (generator, width, height) {\n+  const lit = [];\n+\n+  for (let y = 0; y < height; y++) {\n+    for (let x = 0; x < width; x++) {\n+      const pixel = pixelAt(generator, width, x, y);\n+\n+      if (pixel[0] > 0 || pixel[1] > 0 || pixel[2] > 0) {\n+        lit.push({ x: x, y: y, pixel: pixel });\n+      }\n+    }\n+  }\n+\n+  return lit;\n+};\n+\n+describe(\"fractal characterization\", function () {\n+  it(\"resolves seeded array parameters for mandelbrot\", function () {\n+    const generator = renderFractal(\"mandelbrot\", {\n+      rgba: [37, 11, 59, 255],\n+      threshold: [1, 5],\n+      iteration: [8, 12],\n+      x: [10, 90],\n+      y: [20, 80],\n+      size: [40, 60],\n+      power: [2, 2, 3, 4],\n+      angle: [0, 360],\n+      density: [2, 12],\n+      glow: [0, 4],\n+      inside: [\"transparent\", \"color\"],\n+      antialias: [1, 2],\n+      colormap: null,\n+      seed: 123,\n+    });\n+\n+    const params = effectParams(generator);\n+\n+    assert.strictEqual(params.seed, 123);\n+    assert.deepStrictEqual(params.rgba, [37, 11, 59, 255]);\n+    assert.strictEqual(params.threshold, 4);\n+    assert.strictEqual(params.iteration, 9);\n+    assert.strictEqual(params.x, 65);\n+    assert.strictEqual(params.y, 60);\n+    assert.strictEqual(params.size, 57);\n+    assert.strictEqual(params.power, 2);\n+    assertFloatEqual(params.angle, 288.4724090696909);\n+    assertFloatEqual(params.density, 5.965944031151594);\n+    assertFloatEqual(params.glow, 2.854614930360185);\n+    assert.strictEqual(params.inside, \"transparent\");\n+    assert.strictEqual(params.antialias, 2);\n+    assert.strictEqual(params.colormap, null);\n+    assert.strictEqual(params.focusX, 91.08891);\n+    assert.strictEqual(params.focusY, 33.13666);\n+\n+    const lit = litPixels(generator, 16, 16);\n+\n+    assert.strictEqual(lit.length, 29);\n+    assert.deepStrictEqual(\n+      lit.slice(0, 3).map((item) => [item.x, item.y]),\n+      [\n+        [9, 6],\n+        [10, 6],\n+        [9, 7],\n+      ]\n+    );\n+\n+    const pixel0 = pixelAt(generator, 16, 9, 6);\n+    assertFloatEqual(pixel0[0], 3.510406732559204);\n+    assertFloatEqual(pixel0[1], 11.807731628417969);\n+    assertFloatEqual(pixel0[2], 2.201441526412964);\n+    assert.strictEqual(pixel0[3], 255);\n+\n+    const pixel1 = pixelAt(generator, 16, 10, 6);\n+    assertFloatEqual(pixel1[0], 1.8479342460632324);\n+    assertFloatEqual(pixel1[1], 6.215778827667236);\n+    assertFloatEqual(pixel1[2], 1.1588740348815918);\n+    assert.strictEqual(pixel1[3], 255);\n+\n+    const pixel2 = pixelAt(generator, 16, 9, 7);\n+    assertFloatEqual(pixel2[0], 23.809925079345703);\n+    assertFloatEqual(pixel2[1], 80.08792877197266);\n+    assertFloatEqual(pixel2[2], 14.931647300720215);\n+    assert.strictEqual(pixel2[3], 255);\n+\n+    const pixel3 = pixelAt(generator, 16, 10, 14);\n+    assertFloatEqual(pixel3[0], 8.033395767211914);\n+    assertFloatEqual(pixel3[1], 27.02142333984375);\n+    assertFloatEqual(pixel3[2], 5.0378923416137695);\n+    assert.strictEqual(pixel3[3], 255);\n+\n+    const pixel4 = pixelAt(generator, 16, 11, 14);\n+    assertFloatEqual(pixel4[0], 1.3988194465637207);\n+    assertFloatEqual(pixel4[1], 4.705120086669922);\n+    assertFloatEqual(pixel4[2], 0.8772257566452026);\n+    assert.strictEqual(pixel4[3], 255);\n+  });\n+\n+  it(\"renders a non-zoomed power-2 mandelbrot with glow and fallback colors\", function () {\n+    const generator = renderFractal(\"mandelbrot\", {\n+      rgba: [255, 128, 64, 255],\n+      iteration: 8,\n+      threshold: 0,\n+      x: 50,\n+      y: 50,\n+      size: 50,\n+      power: 2,\n+      angle: 0,\n+      antialias: 1,\n+      inside: \"transparent\",\n+      glow: 4,\n+      colormap: null,\n+      seed: 42,\n+      density: 2,\n+    });\n+\n+    const params = effectParams(generator);\n+\n+    assert.strictEqual(params.focusX, 37.64975);\n+    assert.strictEqual(params.focusY, 29.68381);\n+    assert.strictEqual(params.power, 2);\n+    assert.strictEqual(params.colormap, null);\n+\n+    const lit = litPixels(generator, 16, 16);\n+    assert.strictEqual(lit.length, 8);\n+\n+    const pixel0 = pixelAt(generator, 16, 9, 5);\n+    assertFloatEqual(pixel0[0], 0.48853737115859985);\n+    assertFloatEqual(pixel0[1], 0.9732580780982971);\n+    assertFloatEqual(pixel0[2], 1.9465161561965942);\n+    assert.strictEqual(pixel0[3], 255);\n+\n+    const pixel1 = pixelAt(generator, 16, 10, 5);\n+    assertFloatEqual(pixel1[0], 2.1931002140045166);\n+    assertFloatEqual(pixel1[1], 4.369067192077637);\n+    assertFloatEqual(pixel1[2], 8.738134384155273);\n+    assert.strictEqual(pixel1[3], 255);\n+\n+    const mirrored0 = pixelAt(generator, 16, 9, 11);\n+    assertFloatEqual(mirrored0[0], 0.48853737115859985);\n+    assertFloatEqual(mirrored0[1], 0.9732580780982971);\n+    assertFloatEqual(mirrored0[2], 1.9465161561965942);\n+\n+    const mirrored1 = pixelAt(generator, 16, 10, 11);\n+    assertFloatEqual(mirrored1[0], 2.1931002140045166);\n+    assertFloatEqual(mirrored1[1], 4.369067192077637);\n+    assertFloatEqual(mirrored1[2], 8.738134384155273);\n+  });\n+\n+  it(\"renders a zoomed power-3 mandelbrot with inside color and colormap\", function () {\n+    const generator = renderFractal(\n+      \"mandelbrot\",\n+      {\n+        rgba: [255, 255, 255, 255],\n+        iteration: 12,\n+        threshold: 0,\n+        x: 50,\n+        y: 50,\n+        size: 150,\n+        power: 3,\n+        focusX: 50,\n+        focusY: 50,\n+        angle: 45,\n+        antialias: 2,\n+        inside: \"color\",\n+        glow: 0,\n+        colormap: \"fire\",\n+        seed: 5,\n+        density: 3,\n+      },\n+      { width: 8, height: 8 }\n+    );\n+\n+    const params = effectParams(generator);\n+\n+    assert.strictEqual(params.focusX, 50);\n+    assert.strictEqual(params.focusY, 50);\n+    assert.strictEqual(params.power, 3);\n+    assert.strictEqual(params.colormap, \"fire\");\n+    assert.strictEqual(params.inside, \"color\");\n+\n+    const lit = litPixels(generator, 8, 8);\n+    assert.strictEqual(lit.length, 64);\n+\n+    assert.deepStrictEqual(pixelAt(generator, 8, 0, 0), [255, 255, 255, 255]);\n+    assert.deepStrictEqual(pixelAt(generator, 8, 7, 7), [255, 255, 255, 255]);\n+  });\n+\n+  it(\"crops zoomed samples outside the area at the top-right focus\", function () {\n+    const generator = renderFractal(\n+      \"mandelbrot\",\n+      {\n+        rgba: [200, 100, 50, 255],\n+        iteration: 12,\n+        threshold: 0,\n+        x: 100,\n+        y: 0,\n+        size: 150,\n+        power: 2,\n+        focusX: 100,\n+        focusY: 0,\n+        angle: 30,\n+        antialias: 1,\n+        inside: \"transparent\",\n+        glow: 0,\n+        colormap: null,\n+        seed: 11,\n+      },\n+      { width: 8, height: 8 }\n+    );\n+\n+    const params = effectParams(generator);\n+    assert.strictEqual(params.focusX, 100);\n+    assert.strictEqual(params.focusY, 0);\n+\n+    const lit = litPixels(generator, 8, 8);\n+    assert.strictEqual(lit.length, 25);\n+    assert.deepStrictEqual(lit[0], {\n+      x: 0,\n+      y: 2,\n+      pixel: [2.2743191719055176, 4.548638343811035, 9.09727668762207, 255],\n+    });\n+    assert.deepStrictEqual(lit[1], {\n+      x: 1,\n+      y: 2,\n+      pixel: [2.289074420928955, 4.57814884185791, 9.15629768371582, 255],\n+    });\n+    assert.deepStrictEqual(pixelAt(generator, 8, 0, 0), [0, 0, 0, 255]);\n+\n+    const last = pixelAt(generator, 8, 7, 6);\n+    assertFloatEqual(last[0], 2.289074420928955);\n+    assertFloatEqual(last[1], 4.57814884185791);\n+    assertFloatEqual(last[2], 9.15629768371582);\n+  });\n+\n+  it(\"crops zoomed samples outside the area at the bottom-left focus\", function () {\n+    const generator = renderFractal(\n+      \"mandelbrot\",\n+      {\n+        rgba: [200, 100, 50, 255],\n+        iteration: 12,\n+        threshold: 0,\n+        x: 0,\n+        y: 100,\n+        size: 150,\n+        power: 2,\n+        focusX: 0,\n+        focusY: 100,\n+        angle: 30,\n+        antialias: 1,\n+        inside: \"transparent\",\n+        glow: 0,\n+        colormap: null,\n+        seed: 11,\n+      },\n+      { width: 8, height: 8 }\n+    );\n+\n+    const lit = litPixels(generator, 8, 8);\n+    assert.strictEqual(lit.length, 25);\n+    assert.deepStrictEqual(lit[0], {\n+      x: 2,\n+      y: 0,\n+      pixel: [2.3728065490722656, 4.745613098144531, 9.491226196289062, 255],\n+    });\n+    assert.deepStrictEqual(lit[1], {\n+      x: 3,\n+      y: 0,\n+      pixel: [2.441530704498291, 4.883061408996582, 9.766122817993164, 255],\n+    });\n+    assert.deepStrictEqual(pixelAt(generator, 8, 0, 0), [0, 0, 0, 255]);\n+\n+    const last = pixelAt(generator, 8, 6, 7);\n+    assertFloatEqual(last[0], 2.023221492767334);\n+    assertFloatEqual(last[1], 4.046442985534668);\n+    assertFloatEqual(last[2], 8.092885971069336);\n+  });\n+\n+  it(\"renders julia with fixed c and a partially resolved focus\", function () {\n+    const generator = renderFractal(\"julia\", {\n+      rgba: [255, 255, 255, 255],\n+      c: [-0.8, 0.156],\n+      iteration: 16,\n+      threshold: 0,\n+      x: 50,\n+      y: 50,\n+      size: 80,\n+      power: 2,\n+      angle: 30,\n+      antialias: 1,\n+      inside: \"transparent\",\n+      glow: 2,\n+      colormap: null,\n+      seed: 9,\n+      focusX: 25,\n+      focusY: null,\n+    });\n+\n+    const params = effectParams(generator);\n+\n+    assert.deepStrictEqual(params.c, [-0.8, 0.156]);\n+    assert.strictEqual(params.focusX, 25);\n+    assert.strictEqual(params.focusY, 42.04965);\n+\n+    const lit = litPixels(generator, 16, 16);\n+    assert.strictEqual(lit.length, 52);\n+\n+    const pixel0 = pixelAt(generator, 16, 7, 4);\n+    assertFloatEqual(pixel0[0], 0.35439857840538025);\n+    assertFloatEqual(pixel0[1], 0.35439857840538025);\n+    assertFloatEqual(pixel0[2], 0.35439857840538025);\n+    assert.strictEqual(pixel0[3], 255);\n+\n+    const pixel1 = pixelAt(generator, 16, 8, 4);\n+    assertFloatEqual(pixel1[0], 0.6682851314544678);\n+    assertFloatEqual(pixel1[1], 0.6682851314544678);\n+    assertFloatEqual(pixel1[2], 0.6682851314544678);\n+\n+    const pixel2 = pixelAt(generator, 16, 9, 4);\n+    assertFloatEqual(pixel2[0], 0.951831042766571);\n+    assertFloatEqual(pixel2[1], 0.951831042766571);\n+    assertFloatEqual(pixel2[2], 0.951831042766571);\n+  });\n+\n+  it(\"keeps julia set interior transparent or colored by inside mode\", function () {\n+    const params = {\n+      rgba: [255, 255, 255, 255],\n+      c: [0, 0],\n+      iteration: 8,\n+      threshold: 0,\n+      x: 50,\n+      y: 50,\n+      size: 100,\n+      power: 2,\n+      angle: 0,\n+      antialias: 1,\n+      glow: 0,\n+      colormap: null,\n+      seed: 3,\n+      focusX: 50,\n+      focusY: 50,\n+    };\n+\n+    const transparent = renderFractal(\n+      \"julia\",\n+      { ...params, inside: \"transparent\" },\n+      { fill: [255, 0, 0, 255] }\n+    );\n+    const transparentData = transparent.texture.data;\n+    assert.deepStrictEqual(pixelAt(transparent, 16, 8, 8), [255, 0, 0, 255]);\n+\n+    let transparentBlack = 0;\n+    let\n\nReject if the fix weakens or deletes characterization tests or changes behavior for a code smell. Reply with one line: APPROVE or REJECT: <short reason>.",
+          "output": {
+            "id": "run_82049e3b-f692-4db6-b734-c88ade7bf9d8",
+            "agentId": "reviewer",
+            "sessionId": "session_9e9b5b13-6e3c-468c-99ff-c08aa3d31ad9",
+            "traceId": "trace_09c642e1-d8a2-430e-8465-96824320cc8f",
+            "content": "REJECT: diff shows only characterization tests; no pending fix refactoring fractal.js complexity is included.",
+            "toolResults": [],
+            "learningItems": 0,
+            "memoriesWritten": 0
+          },
+          "runtimeRunId": "run_82049e3b-f692-4db6-b734-c88ade7bf9d8",
+          "runtimeTraceId": "trace_09c642e1-d8a2-430e-8465-96824320cc8f",
+          "attempts": 1
+        },
+        {
+          "nodeId": "commit",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 6,
+          "startedAt": "2026-12-20T20:16:02.964Z",
+          "endedAt": "2026-12-20T20:16:05.550Z",
+          "input": {
+            "id": "run_82049e3b-f692-4db6-b734-c88ade7bf9d8",
+            "agentId": "reviewer",
+            "sessionId": "session_9e9b5b13-6e3c-468c-99ff-c08aa3d31ad9",
+            "traceId": "trace_09c642e1-d8a2-430e-8465-96824320cc8f",
+            "content": "REJECT: diff shows only characterization tests; no pending fix refactoring fractal.js complexity is included.",
+            "toolResults": [],
+            "learningItems": 0,
+            "memoriesWritten": 0
+          },
+          "output": {
+            "id": "tool_call_ef5fc289-f197-4a05-805c-27a45c417e1d",
+            "name": "commit_push",
+            "ok": true,
+            "content": {
+              "committed": true,
+              "pushed": true,
+              "changedFiles": [
+                "src/effects/fractal.js",
+                "test/fractal.js"
+              ],
+              "deniedPaths": [],
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 2585
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_ef5fc289-f197-4a05-805c-27a45c417e1d",
+            "name": "commit_push",
+            "ok": true,
+            "content": {
+              "committed": true,
+              "pushed": true,
+              "changedFiles": [
+                "src/effects/fractal.js",
+                "test/fractal.js"
+              ],
+              "deniedPaths": [],
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 2585
+            }
+          }
+        },
+        {
+          "nodeId": "verify",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 7,
+          "startedAt": "2026-12-20T20:16:05.552Z",
+          "endedAt": "2026-12-20T20:17:37.538Z",
+          "input": {
+            "id": "tool_call_ef5fc289-f197-4a05-805c-27a45c417e1d",
+            "name": "commit_push",
+            "ok": true,
+            "content": {
+              "committed": true,
+              "pushed": true,
+              "changedFiles": [
+                "src/effects/fractal.js",
+                "test/fractal.js"
+              ],
+              "deniedPaths": [],
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 2585
+            }
+          },
+          "output": {
+            "id": "tool_call_4d7db3f2-4a32-4876-bb3c-07a966246efb",
+            "name": "verify_issue",
+            "ok": true,
+            "content": {
+              "passed": true,
+              "testsOk": true,
+              "gateStatus": "OK",
+              "prNumber": 5,
+              "prUrl": "https://github.com/shreepalgoyal/tgen/pull/5",
+              "sonarAfter": "clear",
+              "deniedPaths": [],
+              "output": "tests passed; gate OK; rule no longer reported"
+            },
+            "metadata": {
+              "durationMs": 91985
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_4d7db3f2-4a32-4876-bb3c-07a966246efb",
+            "name": "verify_issue",
+            "ok": true,
+            "content": {
+              "passed": true,
+              "testsOk": true,
+              "gateStatus": "OK",
+              "prNumber": 5,
+              "prUrl": "https://github.com/shreepalgoyal/tgen/pull/5",
+              "sonarAfter": "clear",
+              "deniedPaths": [],
+              "output": "tests passed; gate OK; rule no longer reported"
+            },
+            "metadata": {
+              "durationMs": 91985
+            }
+          }
+        },
+        {
+          "nodeId": "publish",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 8,
+          "startedAt": "2026-12-20T20:17:37.541Z",
+          "endedAt": "2026-12-20T20:17:37.583Z",
+          "input": {
+            "id": "tool_call_4d7db3f2-4a32-4876-bb3c-07a966246efb",
+            "name": "verify_issue",
+            "ok": true,
+            "content": {
+              "passed": true,
+              "testsOk": true,
+              "gateStatus": "OK",
+              "prNumber": 5,
+              "prUrl": "https://github.com/shreepalgoyal/tgen/pull/5",
+              "sonarAfter": "clear",
+              "deniedPaths": [],
+              "output": "tests passed; gate OK; rule no longer reported"
+            },
+            "metadata": {
+              "durationMs": 91985
+            }
+          },
+          "output": {
+            "id": "tool_call_0563e08f-7d25-48c7-b717-348682270cb4",
+            "name": "publish_issue",
+            "ok": true,
+            "content": {
+              "issueKey": "AaKUp_LTnoqXZKuEVsef",
+              "rule": "javascript:S3776",
+              "message": "Refactor this function to reduce its Cognitive Complexity from 68 to the 15 allowed.",
+              "file": "src/effects/fractal.js",
+              "outcome": "review-rejected",
+              "branch": "nightshift/aakup-ltnoqxzkuevsef",
+              "changedFiles": [
+                "src/effects/fractal.js",
+                "test/fractal.js"
+              ],
+              "testsOk": true,
+              "gateStatus": "OK",
+              "prUrl": null,
+              "review": "REJECT: diff shows only characterization tests; no pending fix refactoring fractal.js complexity is included.",
+              "note": "Reviewer did not approve the diff: REJECT: diff shows only characterization tests; no pending fix refactoring fractal.js complexity is included.",
+              "characterization": {
+                "files": [
+                  "test/fractal.js"
+                ],
+                "note": ""
+              },
+              "tirion": {
+                "ok": true,
+                "exitCode": 0,
+                "outcome": {
+                  "status": "completed"
+                },
+                "sessionId": "sess_cb1c12e7a567a412",
+                "durationMs": 76094,
+                "finalText": "Refactored `src/effects/fractal.js` by extracting parameter resolution, iteration, edge search, coordinate transforms, edge counting, color lookup, sampling, and pixel rendering into helper functions so the `fractal` function's cognitive complexity is within the allowed limit. All 37 existing tests pass, including the 9 fractal characterization tests, and no protected files were touched."
+              },
+              "at": "2026-12-20T20:17:37.543Z"
+            },
+            "metadata": {
+              "durationMs": 41
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_0563e08f-7d25-48c7-b717-348682270cb4",
+            "name": "publish_issue",
+            "ok": true,
+            "content": {
+              "issueKey": "AaKUp_LTnoqXZKuEVsef",
+              "rule": "javascript:S3776",
+              "message": "Refactor this function to reduce its Cognitive Complexity from 68 to the 15 allowed.",
+              "file": "src/effects/fractal.js",
+              "outcome": "review-rejected",
+              "branch": "nightshift/aakup-ltnoqxzkuevsef",
+              "changedFiles": [
+                "src/effects/fractal.js",
+                "test/fractal.js"
+              ],
+              "testsOk": true,
+              "gateStatus": "OK",
+              "prUrl": null,
+              "review": "REJECT: diff shows only characterization tests; no pending fix refactoring fractal.js complexity is included.",
+              "note": "Reviewer did not approve the diff: REJECT: diff shows only characterization tests; no pending fix refactoring fractal.js complexity is included.",
+              "characterization": {
+                "files": [
+                  "test/fractal.js"
+                ],
+                "note": ""
+              },
+              "tirion": {
+                "ok": true,
+                "exitCode": 0,
+                "outcome": {
+                  "status": "completed"
+                },
+                "sessionId": "sess_cb1c12e7a567a412",
+                "durationMs": 76094,
+                "finalText": "Refactored `src/effects/fractal.js` by extracting parameter resolution, iteration, edge search, coordinate transforms, edge counting, color lookup, sampling, and pixel rendering into helper functions so the `fractal` function's cognitive complexity is within the allowed limit. All 37 existing tests pass, including the 9 fractal characterization tests, and no protected files were touched."
+              },
+              "at": "2026-12-20T20:17:37.543Z"
+            },
+            "metadata": {
+              "durationMs": 41
+            }
+          }
+        },
+        {
+          "nodeId": "result",
+          "kind": "output",
+          "status": "succeeded",
+          "superstep": 9,
+          "startedAt": "2026-12-20T20:17:37.584Z",
+          "endedAt": "2026-12-20T20:17:37.585Z",
+          "input": {
+            "issueKey": "AaKUp_LTnoqXZKuEVsef",
+            "rule": "javascript:S3776",
+            "message": "Refactor this function to reduce its Cognitive Complexity from 68 to the 15 allowed.",
+            "file": "src/effects/fractal.js",
+            "outcome": "review-rejected",
+            "branch": "nightshift/aakup-ltnoqxzkuevsef",
+            "changedFiles": [
+              "src/effects/fractal.js",
+              "test/fractal.js"
+            ],
+            "testsOk": true,
+            "gateStatus": "OK",
+            "prUrl": null,
+            "review": "REJECT: diff shows only characterization tests; no pending fix refactoring fractal.js complexity is included.",
+            "note": "Reviewer did not approve the diff: REJECT: diff shows only characterization tests; no pending fix refactoring fractal.js complexity is included.",
+            "characterization": {
+              "files": [
+                "test/fractal.js"
+              ],
+              "note": ""
+            },
+            "tirion": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": {
+                "status": "completed"
+              },
+              "sessionId": "sess_cb1c12e7a567a412",
+              "durationMs": 76094,
+              "finalText": "Refactored `src/effects/fractal.js` by extracting parameter resolution, iteration, edge search, coordinate transforms, edge counting, color lookup, sampling, and pixel rendering into helper functions so the `fractal` function's cognitive complexity is within the allowed limit. All 37 existing tests pass, including the 9 fractal characterization tests, and no protected files were touched."
+            },
+            "at": "2026-12-20T20:17:37.543Z"
+          },
+          "output": {
+            "issueKey": "AaKUp_LTnoqXZKuEVsef",
+            "rule": "javascript:S3776",
+            "message": "Refactor this function to reduce its Cognitive Complexity from 68 to the 15 allowed.",
+            "file": "src/effects/fractal.js",
+            "outcome": "review-rejected",
+            "branch": "nightshift/aakup-ltnoqxzkuevsef",
+            "changedFiles": [
+              "src/effects/fractal.js",
+              "test/fractal.js"
+            ],
+            "testsOk": true,
+            "gateStatus": "OK",
+            "prUrl": null,
+            "review": "REJECT: diff shows only characterization tests; no pending fix refactoring fractal.js complexity is included.",
+            "note": "Reviewer did not approve the diff: REJECT: diff shows only characterization tests; no pending fix refactoring fractal.js complexity is included.",
+            "characterization": {
+              "files": [
+                "test/fractal.js"
+              ],
+              "note": ""
+            },
+            "tirion": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": {
+                "status": "completed"
+              },
+              "sessionId": "sess_cb1c12e7a567a412",
+              "durationMs": 76094,
+              "finalText": "Refactored `src/effects/fractal.js` by extracting parameter resolution, iteration, edge search, coordinate transforms, edge counting, color lookup, sampling, and pixel rendering into helper functions so the `fractal` function's cognitive complexity is within the allowed limit. All 37 existing tests pass, including the 9 fractal characterization tests, and no protected files were touched."
+            },
+            "at": "2026-12-20T20:17:37.543Z"
+          }
+        }
+      ]
+    },
+    "graphFingerprint": "2cc3b0131b50a05f17a54f6739ef794c9530d12748e2133de3432a8ce3477b11"
+  }
+}

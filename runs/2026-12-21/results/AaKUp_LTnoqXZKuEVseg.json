@@ -1,0 +1,31 @@
+{
+  "issueKey": "AaKUp_LTnoqXZKuEVseg",
+  "rule": "javascript:S7721",
+  "message": "Move function 'fractal' to the outer scope.",
+  "file": "src/effects/fractal.js",
+  "outcome": "uncharacterized",
+  "branch": "nightshift/aakup-ltnoqxzkuevseg",
+  "changedFiles": [
+    "src/effects/fractal.js"
+  ],
+  "testsOk": true,
+  "gateStatus": "NOT_RUN",
+  "prUrl": null,
+  "review": "APPROVE",
+  "note": "Tests passed but the changed code is not exercised by tests on nightshift/aakup-ltnoqxzkuevseg.",
+  "characterization": {
+    "files": [],
+    "note": "rule S7721 does not need characterization tests"
+  },
+  "tirion": {
+    "ok": true,
+    "exitCode": 0,
+    "outcome": {
+      "status": "completed"
+    },
+    "sessionId": "sess_9054f69b31927d55",
+    "durationMs": 27913,
+    "finalText": "Moved the `fractal` helper function out of the `module.exports` closure to module scope in `src/effects/fractal.js`, leaving the `mandelbrot` and `julia` effect registrations unchanged. `npm test` passes (28 passing)."
+  },
+  "at": "2026-12-21T00:04:31.658Z"
+}

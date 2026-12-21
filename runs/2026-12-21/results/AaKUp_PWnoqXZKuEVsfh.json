@@ -1,0 +1,34 @@
+{
+  "issueKey": "AaKUp_PWnoqXZKuEVsfh",
+  "rule": "javascript:S3358",
+  "message": "Extract this nested ternary operation into an independent statement.",
+  "file": "src/tgen-generator.js",
+  "outcome": "fixed",
+  "branch": "nightshift/aakup-pwnoqxzkuevsfh",
+  "changedFiles": [
+    "src/tgen-generator.js",
+    "test/inout-elastic-characterization.test.js"
+  ],
+  "testsOk": true,
+  "gateStatus": "OK",
+  "prUrl": "https://github.com/shreepalgoyal/tgen/pull/6",
+  "review": "APPROVE: Nested ternary replaced with equivalent if statements; behavior and characterization tests preserved.",
+  "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/6",
+  "characterization": {
+    "files": [
+      "test/inout-elastic-characterization.test.js"
+    ],
+    "note": ""
+  },
+  "tirion": {
+    "ok": true,
+    "exitCode": 0,
+    "outcome": {
+      "status": "completed"
+    },
+    "sessionId": "sess_d50e779d8ac13faf",
+    "durationMs": 21530,
+    "finalText": "I replaced the nested ternary in `InOutElastic` (`src/tgen-generator.js`) with sequential `if` statements for the `x === 0`, `x === 1`, and `x < 0.5` branches, preserving the exact branch expressions and behavior. The full test suite passes (33 passed, 0 failed), including the existing `InOutElastic` characterization tests."
+  },
+  "at": "2026-12-20T21:24:47.432Z"
+}

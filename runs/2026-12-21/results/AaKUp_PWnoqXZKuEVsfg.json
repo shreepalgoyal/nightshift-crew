@@ -1,0 +1,34 @@
+{
+  "issueKey": "AaKUp_PWnoqXZKuEVsfg",
+  "rule": "javascript:S3358",
+  "message": "Extract this nested ternary operation into an independent statement.",
+  "file": "src/tgen-generator.js",
+  "outcome": "fixed",
+  "branch": "nightshift/aakup-pwnoqxzkuevsfg",
+  "changedFiles": [
+    "src/tgen-generator.js",
+    "test/test.js"
+  ],
+  "testsOk": true,
+  "gateStatus": "OK",
+  "prUrl": "https://github.com/shreepalgoyal/tgen/pull/7",
+  "review": "APPROVE",
+  "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/7",
+  "characterization": {
+    "files": [
+      "test/test.js"
+    ],
+    "note": ""
+  },
+  "tirion": {
+    "ok": true,
+    "exitCode": 0,
+    "outcome": {
+      "status": "completed"
+    },
+    "sessionId": "sess_9fa7d528c26ce308",
+    "durationMs": 17360,
+    "finalText": "Replaced the nested ternary chain in `InOutElastic` (src/tgen-generator.js:729) with equivalent early-return `if` statements for the `x === 0`, `x === 1`, and `x < 0.5` cases, keeping the same arithmetic and behavior. All 31 tests pass, and only `src/tgen-generator.js` was modified."
+  },
+  "at": "2026-12-20T21:57:04.058Z"
+}

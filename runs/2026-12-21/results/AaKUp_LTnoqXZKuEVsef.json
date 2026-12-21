@@ -1,0 +1,34 @@
+{
+  "issueKey": "AaKUp_LTnoqXZKuEVsef",
+  "rule": "javascript:S3776",
+  "message": "Refactor this function to reduce its Cognitive Complexity from 68 to the 15 allowed.",
+  "file": "src/effects/fractal.js",
+  "outcome": "review-rejected",
+  "branch": "nightshift/aakup-ltnoqxzkuevsef",
+  "changedFiles": [
+    "src/effects/fractal.js",
+    "test/fractal.js"
+  ],
+  "testsOk": true,
+  "gateStatus": "OK",
+  "prUrl": null,
+  "review": "REJECT: diff shows only characterization tests; no pending fix refactoring fractal.js complexity is included.",
+  "note": "Reviewer did not approve the diff: REJECT: diff shows only characterization tests; no pending fix refactoring fractal.js complexity is included.",
+  "characterization": {
+    "files": [
+      "test/fractal.js"
+    ],
+    "note": ""
+  },
+  "tirion": {
+    "ok": true,
+    "exitCode": 0,
+    "outcome": {
+      "status": "completed"
+    },
+    "sessionId": "sess_cb1c12e7a567a412",
+    "durationMs": 76094,
+    "finalText": "Refactored `src/effects/fractal.js` by extracting parameter resolution, iteration, edge search, coordinate transforms, edge counting, color lookup, sampling, and pixel rendering into helper functions so the `fractal` function's cognitive complexity is within the allowed limit. All 37 existing tests pass, including the 9 fractal characterization tests, and no protected files were touched."
+  },
+  "at": "2026-12-20T20:17:37.543Z"
+}

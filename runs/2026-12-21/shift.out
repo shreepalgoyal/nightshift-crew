@@ -1,0 +1,11 @@
+{
+  "startedAt": "2026-12-20T19:02:35.593Z",
+  "endedAt": "2026-12-21T01:32:35.598Z",
+  "durationMs": 23400005,
+  "ticks": 344,
+  "ran": 12,
+  "idle": 332,
+  "errors": 0,
+  "reason": "duration",
+  "signal": null
+}

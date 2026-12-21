@@ -1,0 +1,791 @@
+{
+  "savedAt": "2026-12-21T01:20:07.054Z",
+  "workflowRunId": "workflow_run_5db9d87c-87bf-424a-8691-1783acc0b7b3",
+  "checkpoint": {
+    "id": "workflow_checkpoint_84eac6ab-1b1c-4d69-9969-2348b003105f",
+    "phase": "finished",
+    "superstep": 9,
+    "createdAt": "2026-12-21T01:20:07.054Z",
+    "completedNodeIds": [
+      "issue",
+      "branch",
+      "characterize",
+      "fix",
+      "diff",
+      "review",
+      "commit",
+      "verify",
+      "publish",
+      "result"
+    ],
+    "scheduledNodeIds": [
+      "issue",
+      "branch",
+      "characterize",
+      "fix",
+      "diff",
+      "review",
+      "commit",
+      "verify",
+      "publish",
+      "result"
+    ],
+    "matchedEdgeIds": [
+      "issue-branch",
+      "branch-characterize",
+      "characterize-fix",
+      "fix-diff",
+      "diff-review",
+      "review-commit",
+      "commit-verify",
+      "verify-publish",
+      "publish-result"
+    ],
+    "nextNodeIds": [],
+    "state": {
+      "input": {
+        "key": "AaKUp_KCnoqXZKuEVseE",
+        "rule": "javascript:S7721",
+        "message": "Move function 'prepare' to the outer scope.",
+        "file": "src/effects/subplasma.js",
+        "line": 89,
+        "severity": "MAJOR",
+        "type": "CODE_SMELL"
+      },
+      "nodes": {
+        "issue": {
+          "key": "AaKUp_KCnoqXZKuEVseE",
+          "rule": "javascript:S7721",
+          "message": "Move function 'prepare' to the outer scope.",
+          "file": "src/effects/subplasma.js",
+          "line": 89,
+          "severity": "MAJOR",
+          "type": "CODE_SMELL"
+        },
+        "branch": {
+          "id": "tool_call_33fe2c60-085f-4f2a-b57d-abf671b901a3",
+          "name": "prepare_branch",
+          "ok": true,
+          "content": {
+            "ok": true,
+            "branch": "nightshift/aakup-kcnoqxzkuevsee",
+            "created": true,
+            "error": ""
+          },
+          "metadata": {
+            "durationMs": 71
+          }
+        },
+        "characterize": {
+          "id": "tool_call_2598b9ff-b894-4fb4-8882-08efd681cf44",
+          "name": "characterize",
+          "ok": true,
+          "content": {
+            "attempted": false,
+            "ok": true,
+            "committed": false,
+            "files": [],
+            "sha": "",
+            "reason": "rule S7721 does not need characterization tests",
+            "finalText": "",
+            "sessionId": "",
+            "durationMs": 0
+          },
+          "metadata": {
+            "durationMs": 0
+          }
+        },
+        "fix": {
+          "id": "tool_call_c9468a74-8812-42b6-8fee-8eedf6ac2337",
+          "name": "tirion_fix",
+          "ok": true,
+          "content": {
+            "ok": true,
+            "exitCode": 0,
+            "outcome": {
+              "status": "completed"
+            },
+            "finalText": "Moved the `prepare` function in `src/effects/subplasma.js` out of `module.exports` to the module's outer scope, matching `render`, with no behavior change. Verified the module loads and all 28 tests pass.",
+            "sessionId": "sess_1464a33119c7a416",
+            "durationMs": 11327,
+            "attempts": 1
+          },
+          "metadata": {
+            "durationMs": 11328
+          }
+        },
+        "diff": {
+          "id": "tool_call_0fc3d9f1-b93c-4df1-85da-b616f3554947",
+          "name": "diff_pending",
+          "ok": true,
+          "content": {
+            "diff": "Pending fix diff:\ndiff --git a/src/effects/subplasma.js b/src/effects/subplasma.js\nindex 40ca245..dcffc7c 100644\n--- a/src/effects/subplasma.js\n+++ b/src/effects/subplasma.js\n@@ -74,6 +74,17 @@ const render = function ($g, params) {\n   return params;\n };\n \n+const prepare = function ($g, params) {\n+  // because of backward compatibility\n+  if (params.colorize === null) {\n+    params.colorize = 1;\n+  } else {\n+    params.colorize = $g.randByArraySeed(params.colorize);\n+  }\n+\n+  params.size = $g.randByArraySeed(params.size);\n+};\n+\n module.exports = function (tgen) {\n   // subplasma - aDDict2\n \n@@ -86,16 +97,5 @@ module.exports = function (tgen) {\n     opacity: 1,\n   };\n \n-  const prepare = function ($g, params) {\n-    // because of backward compatibility\n-    if (params.colorize === null) {\n-      params.colorize = 1;\n-    } else {\n-      params.colorize = $g.randByArraySeed(params.colorize);\n-    }\n-\n-    params.size = $g.randByArraySeed(params.size);\n-  };\n-\n   tgen.effect(\"subplasma\", params, render, prepare);\n };"
+          },
+          "metadata": {
+            "durationMs": 24
+          }
+        },
+        "review": {
+          "id": "run_065ec089-ad68-4c0b-b682-9b67a35ad309",
+          "agentId": "reviewer",
+          "sessionId": "session_27041a3e-b32b-4b42-a148-6df6cfd87d0e",
+          "traceId": "trace_06578771-9ac9-472d-bb90-8d9b00d0d33d",
+          "content": "APPROVE",
+          "toolResults": [],
+          "learningItems": 0,
+          "memoriesWritten": 0
+        },
+        "commit": {
+          "id": "tool_call_055c4c74-6c5d-4dff-8c8d-02835ed00e1d",
+          "name": "commit_push",
+          "ok": true,
+          "content": {
+            "committed": true,
+            "pushed": true,
+            "changedFiles": [
+              "src/effects/subplasma.js"
+            ],
+            "deniedPaths": [],
+            "error": ""
+          },
+          "metadata": {
+            "durationMs": 2751
+          }
+        },
+        "verify": {
+          "id": "tool_call_c47368a7-693c-4557-aece-194077ae271b",
+          "name": "verify_issue",
+          "ok": true,
+          "content": {
+            "passed": false,
+            "testsOk": true,
+            "gateStatus": "NOT_RUN",
+            "deniedPaths": [],
+            "output": "coverage guard: uncovered changed lines: src/effects/subplasma.js:78, src/effects/subplasma.js:79, src/effects/subplasma.js:80, src/effects/subplasma.js:81, src/effects/subplasma.js:82, src/effects/subplasma.js:83, src/effects/subplasma.js:84, src/effects/subplasma.js:85"
+          },
+          "metadata": {
+            "durationMs": 678
+          }
+        },
+        "publish": {
+          "id": "tool_call_41f0fb22-1d5e-4f58-a888-c653efaa5d2c",
+          "name": "publish_issue",
+          "ok": true,
+          "content": {
+            "issueKey": "AaKUp_KCnoqXZKuEVseE",
+            "rule": "javascript:S7721",
+            "message": "Move function 'prepare' to the outer scope.",
+            "file": "src/effects/subplasma.js",
+            "outcome": "uncharacterized",
+            "branch": "nightshift/aakup-kcnoqxzkuevsee",
+            "changedFiles": [
+              "src/effects/subplasma.js"
+            ],
+            "testsOk": true,
+            "gateStatus": "NOT_RUN",
+            "prUrl": null,
+            "review": "APPROVE",
+            "note": "Tests passed but the changed code is not exercised by tests on nightshift/aakup-kcnoqxzkuevsee.",
+            "characterization": {
+              "files": [],
+              "note": "rule S7721 does not need characterization tests"
+            },
+            "tirion": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": {
+                "status": "completed"
+              },
+              "sessionId": "sess_1464a33119c7a416",
+              "durationMs": 11327,
+              "finalText": "Moved the `prepare` function in `src/effects/subplasma.js` out of `module.exports` to the module's outer scope, matching `render`, with no behavior change. Verified the module loads and all 28 tests pass."
+            },
+            "at": "2026-12-21T01:20:07.041Z"
+          },
+          "metadata": {
+            "durationMs": 13
+          }
+        },
+        "result": {
+          "issueKey": "AaKUp_KCnoqXZKuEVseE",
+          "rule": "javascript:S7721",
+          "message": "Move function 'prepare' to the outer scope.",
+          "file": "src/effects/subplasma.js",
+          "outcome": "uncharacterized",
+          "branch": "nightshift/aakup-kcnoqxzkuevsee",
+          "changedFiles": [
+            "src/effects/subplasma.js"
+          ],
+          "testsOk": true,
+          "gateStatus": "NOT_RUN",
+          "prUrl": null,
+          "review": "APPROVE",
+          "note": "Tests passed but the changed code is not exercised by tests on nightshift/aakup-kcnoqxzkuevsee.",
+          "characterization": {
+            "files": [],
+            "note": "rule S7721 does not need characterization tests"
+          },
+          "tirion": {
+            "ok": true,
+            "exitCode": 0,
+            "outcome": {
+              "status": "completed"
+            },
+            "sessionId": "sess_1464a33119c7a416",
+            "durationMs": 11327,
+            "finalText": "Moved the `prepare` function in `src/effects/subplasma.js` out of `module.exports` to the module's outer scope, matching `render`, with no behavior change. Verified the module loads and all 28 tests pass."
+          },
+          "at": "2026-12-21T01:20:07.041Z"
+        }
+      },
+      "steps": [
+        {
+          "nodeId": "issue",
+          "kind": "input",
+          "status": "succeeded",
+          "superstep": 0,
+          "startedAt": "2026-12-21T01:19:49.803Z",
+          "endedAt": "2026-12-21T01:19:49.803Z",
+          "input": {
+            "key": "AaKUp_KCnoqXZKuEVseE",
+            "rule": "javascript:S7721",
+            "message": "Move function 'prepare' to the outer scope.",
+            "file": "src/effects/subplasma.js",
+            "line": 89,
+            "severity": "MAJOR",
+            "type": "CODE_SMELL"
+          },
+          "output": {
+            "key": "AaKUp_KCnoqXZKuEVseE",
+            "rule": "javascript:S7721",
+            "message": "Move function 'prepare' to the outer scope.",
+            "file": "src/effects/subplasma.js",
+            "line": 89,
+            "severity": "MAJOR",
+            "type": "CODE_SMELL"
+          }
+        },
+        {
+          "nodeId": "branch",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 1,
+          "startedAt": "2026-12-21T01:19:49.805Z",
+          "endedAt": "2026-12-21T01:19:49.877Z",
+          "input": {
+            "key": "AaKUp_KCnoqXZKuEVseE",
+            "rule": "javascript:S7721",
+            "message": "Move function 'prepare' to the outer scope.",
+            "file": "src/effects/subplasma.js",
+            "line": 89,
+            "severity": "MAJOR",
+            "type": "CODE_SMELL"
+          },
+          "output": {
+            "id": "tool_call_33fe2c60-085f-4f2a-b57d-abf671b901a3",
+            "name": "prepare_branch",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "nightshift/aakup-kcnoqxzkuevsee",
+              "created": true,
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 71
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_33fe2c60-085f-4f2a-b57d-abf671b901a3",
+            "name": "prepare_branch",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "nightshift/aakup-kcnoqxzkuevsee",
+              "created": true,
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 71
+            }
+          }
+        },
+        {
+          "nodeId": "characterize",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 2,
+          "startedAt": "2026-12-21T01:19:49.878Z",
+          "endedAt": "2026-12-21T01:19:49.878Z",
+          "input": {
+            "id": "tool_call_33fe2c60-085f-4f2a-b57d-abf671b901a3",
+            "name": "prepare_branch",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "nightshift/aakup-kcnoqxzkuevsee",
+              "created": true,
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 71
+            }
+          },
+          "output": {
+            "id": "tool_call_2598b9ff-b894-4fb4-8882-08efd681cf44",
+            "name": "characterize",
+            "ok": true,
+            "content": {
+              "attempted": false,
+              "ok": true,
+              "committed": false,
+              "files": [],
+              "sha": "",
+              "reason": "rule S7721 does not need characterization tests",
+              "finalText": "",
+              "sessionId": "",
+              "durationMs": 0
+            },
+            "metadata": {
+              "durationMs": 0
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_2598b9ff-b894-4fb4-8882-08efd681cf44",
+            "name": "characterize",
+            "ok": true,
+            "content": {
+              "attempted": false,
+              "ok": true,
+              "committed": false,
+              "files": [],
+              "sha": "",
+              "reason": "rule S7721 does not need characterization tests",
+              "finalText": "",
+              "sessionId": "",
+              "durationMs": 0
+            },
+            "metadata": {
+              "durationMs": 0
+            }
+          }
+        },
+        {
+          "nodeId": "fix",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 3,
+          "startedAt": "2026-12-21T01:19:49.878Z",
+          "endedAt": "2026-12-21T01:20:01.206Z",
+          "input": {
+            "id": "tool_call_2598b9ff-b894-4fb4-8882-08efd681cf44",
+            "name": "characterize",
+            "ok": true,
+            "content": {
+              "attempted": false,
+              "ok": true,
+              "committed": false,
+              "files": [],
+              "sha": "",
+              "reason": "rule S7721 does not need characterization tests",
+              "finalText": "",
+              "sessionId": "",
+              "durationMs": 0
+            },
+            "metadata": {
+              "durationMs": 0
+            }
+          },
+          "output": {
+            "id": "tool_call_c9468a74-8812-42b6-8fee-8eedf6ac2337",
+            "name": "tirion_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": {
+                "status": "completed"
+              },
+              "finalText": "Moved the `prepare` function in `src/effects/subplasma.js` out of `module.exports` to the module's outer scope, matching `render`, with no behavior change. Verified the module loads and all 28 tests pass.",
+              "sessionId": "sess_1464a33119c7a416",
+              "durationMs": 11327,
+              "attempts": 1
+            },
+            "metadata": {
+              "durationMs": 11328
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_c9468a74-8812-42b6-8fee-8eedf6ac2337",
+            "name": "tirion_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": {
+                "status": "completed"
+              },
+              "finalText": "Moved the `prepare` function in `src/effects/subplasma.js` out of `module.exports` to the module's outer scope, matching `render`, with no behavior change. Verified the module loads and all 28 tests pass.",
+              "sessionId": "sess_1464a33119c7a416",
+              "durationMs": 11327,
+              "attempts": 1
+            },
+            "metadata": {
+              "durationMs": 11328
+            }
+          }
+        },
+        {
+          "nodeId": "diff",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 4,
+          "startedAt": "2026-12-21T01:20:01.206Z",
+          "endedAt": "2026-12-21T01:20:01.231Z",
+          "input": {
+            "id": "tool_call_c9468a74-8812-42b6-8fee-8eedf6ac2337",
+            "name": "tirion_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": {
+                "status": "completed"
+              },
+              "finalText": "Moved the `prepare` function in `src/effects/subplasma.js` out of `module.exports` to the module's outer scope, matching `render`, with no behavior change. Verified the module loads and all 28 tests pass.",
+              "sessionId": "sess_1464a33119c7a416",
+              "durationMs": 11327,
+              "attempts": 1
+            },
+            "metadata": {
+              "durationMs": 11328
+            }
+          },
+          "output": {
+            "id": "tool_call_0fc3d9f1-b93c-4df1-85da-b616f3554947",
+            "name": "diff_pending",
+            "ok": true,
+            "content": {
+              "diff": "Pending fix diff:\ndiff --git a/src/effects/subplasma.js b/src/effects/subplasma.js\nindex 40ca245..dcffc7c 100644\n--- a/src/effects/subplasma.js\n+++ b/src/effects/subplasma.js\n@@ -74,6 +74,17 @@ const render = function ($g, params) {\n   return params;\n };\n \n+const prepare = function ($g, params) {\n+  // because of backward compatibility\n+  if (params.colorize === null) {\n+    params.colorize = 1;\n+  } else {\n+    params.colorize = $g.randByArraySeed(params.colorize);\n+  }\n+\n+  params.size = $g.randByArraySeed(params.size);\n+};\n+\n module.exports = function (tgen) {\n   // subplasma - aDDict2\n \n@@ -86,16 +97,5 @@ module.exports = function (tgen) {\n     opacity: 1,\n   };\n \n-  const prepare = function ($g, params) {\n-    // because of backward compatibility\n-    if (params.colorize === null) {\n-      params.colorize = 1;\n-    } else {\n-      params.colorize = $g.randByArraySeed(params.colorize);\n-    }\n-\n-    params.size = $g.randByArraySeed(params.size);\n-  };\n-\n   tgen.effect(\"subplasma\", params, render, prepare);\n };"
+            },
+            "metadata": {
+              "durationMs": 24
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_0fc3d9f1-b93c-4df1-85da-b616f3554947",
+            "name": "diff_pending",
+            "ok": true,
+            "content": {
+              "diff": "Pending fix diff:\ndiff --git a/src/effects/subplasma.js b/src/effects/subplasma.js\nindex 40ca245..dcffc7c 100644\n--- a/src/effects/subplasma.js\n+++ b/src/effects/subplasma.js\n@@ -74,6 +74,17 @@ const render = function ($g, params) {\n   return params;\n };\n \n+const prepare = function ($g, params) {\n+  // because of backward compatibility\n+  if (params.colorize === null) {\n+    params.colorize = 1;\n+  } else {\n+    params.colorize = $g.randByArraySeed(params.colorize);\n+  }\n+\n+  params.size = $g.randByArraySeed(params.size);\n+};\n+\n module.exports = function (tgen) {\n   // subplasma - aDDict2\n \n@@ -86,16 +97,5 @@ module.exports = function (tgen) {\n     opacity: 1,\n   };\n \n-  const prepare = function ($g, params) {\n-    // because of backward compatibility\n-    if (params.colorize === null) {\n-      params.colorize = 1;\n-    } else {\n-      params.colorize = $g.randByArraySeed(params.colorize);\n-    }\n-\n-    params.size = $g.randByArraySeed(params.size);\n-  };\n-\n   tgen.effect(\"subplasma\", params, render, prepare);\n };"
+            },
+            "metadata": {
+              "durationMs": 24
+            }
+          }
+        },
+        {
+          "nodeId": "review",
+          "kind": "agent",
+          "status": "succeeded",
+          "superstep": 5,
+          "startedAt": "2026-12-21T01:20:01.231Z",
+          "endedAt": "2026-12-21T01:20:03.603Z",
+          "input": "Review one autonomous fix.\nIssue AaKUp_KCnoqXZKuEVseE (javascript:S7721): Move function 'prepare' to the outer scope.\nFile: src/effects/subplasma.js\nDiff (any committed characterization tests first, then the pending fix):\nPending fix diff:\ndiff --git a/src/effects/subplasma.js b/src/effects/subplasma.js\nindex 40ca245..dcffc7c 100644\n--- a/src/effects/subplasma.js\n+++ b/src/effects/subplasma.js\n@@ -74,6 +74,17 @@ const render = function ($g, params) {\n   return params;\n };\n \n+const prepare = function ($g, params) {\n+  // because of backward compatibility\n+  if (params.colorize === null) {\n+    params.colorize = 1;\n+  } else {\n+    params.colorize = $g.randByArraySeed(params.colorize);\n+  }\n+\n+  params.size = $g.randByArraySeed(params.size);\n+};\n+\n module.exports = function (tgen) {\n   // subplasma - aDDict2\n \n@@ -86,16 +97,5 @@ module.exports = function (tgen) {\n     opacity: 1,\n   };\n \n-  const prepare = function ($g, params) {\n-    // because of backward compatibility\n-    if (params.colorize === null) {\n-      params.colorize = 1;\n-    } else {\n-      params.colorize = $g.randByArraySeed(params.colorize);\n-    }\n-\n-    params.size = $g.randByArraySeed(params.size);\n-  };\n-\n   tgen.effect(\"subplasma\", params, render, prepare);\n };\n\nReject if the fix weakens or deletes characterization tests or changes behavior for a code smell. Reply with one line: APPROVE or REJECT: <short reason>.",
+          "output": {
+            "id": "run_065ec089-ad68-4c0b-b682-9b67a35ad309",
+            "agentId": "reviewer",
+            "sessionId": "session_27041a3e-b32b-4b42-a148-6df6cfd87d0e",
+            "traceId": "trace_06578771-9ac9-472d-bb90-8d9b00d0d33d",
+            "content": "APPROVE",
+            "toolResults": [],
+            "learningItems": 0,
+            "memoriesWritten": 0
+          },
+          "runtimeRunId": "run_065ec089-ad68-4c0b-b682-9b67a35ad309",
+          "runtimeTraceId": "trace_06578771-9ac9-472d-bb90-8d9b00d0d33d",
+          "attempts": 1
+        },
+        {
+          "nodeId": "commit",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 6,
+          "startedAt": "2026-12-21T01:20:03.606Z",
+          "endedAt": "2026-12-21T01:20:06.359Z",
+          "input": {
+            "id": "run_065ec089-ad68-4c0b-b682-9b67a35ad309",
+            "agentId": "reviewer",
+            "sessionId": "session_27041a3e-b32b-4b42-a148-6df6cfd87d0e",
+            "traceId": "trace_06578771-9ac9-472d-bb90-8d9b00d0d33d",
+            "content": "APPROVE",
+            "toolResults": [],
+            "learningItems": 0,
+            "memoriesWritten": 0
+          },
+          "output": {
+            "id": "tool_call_055c4c74-6c5d-4dff-8c8d-02835ed00e1d",
+            "name": "commit_push",
+            "ok": true,
+            "content": {
+              "committed": true,
+              "pushed": true,
+              "changedFiles": [
+                "src/effects/subplasma.js"
+              ],
+              "deniedPaths": [],
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 2751
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_055c4c74-6c5d-4dff-8c8d-02835ed00e1d",
+            "name": "commit_push",
+            "ok": true,
+            "content": {
+              "committed": true,
+              "pushed": true,
+              "changedFiles": [
+                "src/effects/subplasma.js"
+              ],
+              "deniedPaths": [],
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 2751
+            }
+          }
+        },
+        {
+          "nodeId": "verify",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 7,
+          "startedAt": "2026-12-21T01:20:06.360Z",
+          "endedAt": "2026-12-21T01:20:07.039Z",
+          "input": {
+            "id": "tool_call_055c4c74-6c5d-4dff-8c8d-02835ed00e1d",
+            "name": "commit_push",
+            "ok": true,
+            "content": {
+              "committed": true,
+              "pushed": true,
+              "changedFiles": [
+                "src/effects/subplasma.js"
+              ],
+              "deniedPaths": [],
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 2751
+            }
+          },
+          "output": {
+            "id": "tool_call_c47368a7-693c-4557-aece-194077ae271b",
+            "name": "verify_issue",
+            "ok": true,
+            "content": {
+              "passed": false,
+              "testsOk": true,
+              "gateStatus": "NOT_RUN",
+              "deniedPaths": [],
+              "output": "coverage guard: uncovered changed lines: src/effects/subplasma.js:78, src/effects/subplasma.js:79, src/effects/subplasma.js:80, src/effects/subplasma.js:81, src/effects/subplasma.js:82, src/effects/subplasma.js:83, src/effects/subplasma.js:84, src/effects/subplasma.js:85"
+            },
+            "metadata": {
+              "durationMs": 678
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_c47368a7-693c-4557-aece-194077ae271b",
+            "name": "verify_issue",
+            "ok": true,
+            "content": {
+              "passed": false,
+              "testsOk": true,
+              "gateStatus": "NOT_RUN",
+              "deniedPaths": [],
+              "output": "coverage guard: uncovered changed lines: src/effects/subplasma.js:78, src/effects/subplasma.js:79, src/effects/subplasma.js:80, src/effects/subplasma.js:81, src/effects/subplasma.js:82, src/effects/subplasma.js:83, src/effects/subplasma.js:84, src/effects/subplasma.js:85"
+            },
+            "metadata": {
+              "durationMs": 678
+            }
+          }
+        },
+        {
+          "nodeId": "publish",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 8,
+          "startedAt": "2026-12-21T01:20:07.040Z",
+          "endedAt": "2026-12-21T01:20:07.053Z",
+          "input": {
+            "id": "tool_call_c47368a7-693c-4557-aece-194077ae271b",
+            "name": "verify_issue",
+            "ok": true,
+            "content": {
+              "passed": false,
+              "testsOk": true,
+              "gateStatus": "NOT_RUN",
+              "deniedPaths": [],
+              "output": "coverage guard: uncovered changed lines: src/effects/subplasma.js:78, src/effects/subplasma.js:79, src/effects/subplasma.js:80, src/effects/subplasma.js:81, src/effects/subplasma.js:82, src/effects/subplasma.js:83, src/effects/subplasma.js:84, src/effects/subplasma.js:85"
+            },
+            "metadata": {
+              "durationMs": 678
+            }
+          },
+          "output": {
+            "id": "tool_call_41f0fb22-1d5e-4f58-a888-c653efaa5d2c",
+            "name": "publish_issue",
+            "ok": true,
+            "content": {
+              "issueKey": "AaKUp_KCnoqXZKuEVseE",
+              "rule": "javascript:S7721",
+              "message": "Move function 'prepare' to the outer scope.",
+              "file": "src/effects/subplasma.js",
+              "outcome": "uncharacterized",
+              "branch": "nightshift/aakup-kcnoqxzkuevsee",
+              "changedFiles": [
+                "src/effects/subplasma.js"
+              ],
+              "testsOk": true,
+              "gateStatus": "NOT_RUN",
+              "prUrl": null,
+              "review": "APPROVE",
+              "note": "Tests passed but the changed code is not exercised by tests on nightshift/aakup-kcnoqxzkuevsee.",
+              "characterization": {
+                "files": [],
+                "note": "rule S7721 does not need characterization tests"
+              },
+              "tirion": {
+                "ok": true,
+                "exitCode": 0,
+                "outcome": {
+                  "status": "completed"
+                },
+                "sessionId": "sess_1464a33119c7a416",
+                "durationMs": 11327,
+                "finalText": "Moved the `prepare` function in `src/effects/subplasma.js` out of `module.exports` to the module's outer scope, matching `render`, with no behavior change. Verified the module loads and all 28 tests pass."
+              },
+              "at": "2026-12-21T01:20:07.041Z"
+            },
+            "metadata": {
+              "durationMs": 13
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_41f0fb22-1d5e-4f58-a888-c653efaa5d2c",
+            "name": "publish_issue",
+            "ok": true,
+            "content": {
+              "issueKey": "AaKUp_KCnoqXZKuEVseE",
+              "rule": "javascript:S7721",
+              "message": "Move function 'prepare' to the outer scope.",
+              "file": "src/effects/subplasma.js",
+              "outcome": "uncharacterized",
+              "branch": "nightshift/aakup-kcnoqxzkuevsee",
+              "changedFiles": [
+                "src/effects/subplasma.js"
+              ],
+              "testsOk": true,
+              "gateStatus": "NOT_RUN",
+              "prUrl": null,
+              "review": "APPROVE",
+              "note": "Tests passed but the changed code is not exercised by tests on nightshift/aakup-kcnoqxzkuevsee.",
+              "characterization": {
+                "files": [],
+                "note": "rule S7721 does not need characterization tests"
+              },
+              "tirion": {
+                "ok": true,
+                "exitCode": 0,
+                "outcome": {
+                  "status": "completed"
+                },
+                "sessionId": "sess_1464a33119c7a416",
+                "durationMs": 11327,
+                "finalText": "Moved the `prepare` function in `src/effects/subplasma.js` out of `module.exports` to the module's outer scope, matching `render`, with no behavior change. Verified the module loads and all 28 tests pass."
+              },
+              "at": "2026-12-21T01:20:07.041Z"
+            },
+            "metadata": {
+              "durationMs": 13
+            }
+          }
+        },
+        {
+          "nodeId": "result",
+          "kind": "output",
+          "status": "succeeded",
+          "superstep": 9,
+          "startedAt": "2026-12-21T01:20:07.054Z",
+          "endedAt": "2026-12-21T01:20:07.054Z",
+          "input": {
+            "issueKey": "AaKUp_KCnoqXZKuEVseE",
+            "rule": "javascript:S7721",
+            "message": "Move function 'prepare' to the outer scope.",
+            "file": "src/effects/subplasma.js",
+            "outcome": "uncharacterized",
+            "branch": "nightshift/aakup-kcnoqxzkuevsee",
+            "changedFiles": [
+              "src/effects/subplasma.js"
+            ],
+            "testsOk": true,
+            "gateStatus": "NOT_RUN",
+            "prUrl": null,
+            "review": "APPROVE",
+            "note": "Tests passed but the changed code is not exercised by tests on nightshift/aakup-kcnoqxzkuevsee.",
+            "characterization": {
+              "files": [],
+              "note": "rule S7721 does not need characterization tests"
+            },
+            "tirion": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": {
+                "status": "completed"
+              },
+              "sessionId": "sess_1464a33119c7a416",
+              "durationMs": 11327,
+              "finalText": "Moved the `prepare` function in `src/effects/subplasma.js` out of `module.exports` to the module's outer scope, matching `render`, with no behavior change. Verified the module loads and all 28 tests pass."
+            },
+            "at": "2026-12-21T01:20:07.041Z"
+          },
+          "output": {
+            "issueKey": "AaKUp_KCnoqXZKuEVseE",
+            "rule": "javascript:S7721",
+            "message": "Move function 'prepare' to the outer scope.",
+            "file": "src/effects/subplasma.js",
+            "outcome": "uncharacterized",
+            "branch": "nightshift/aakup-kcnoqxzkuevsee",
+            "changedFiles": [
+              "src/effects/subplasma.js"
+            ],
+            "testsOk": true,
+            "gateStatus": "NOT_RUN",
+            "prUrl": null,
+            "review": "APPROVE",
+            "note": "Tests passed but the changed code is not exercised by tests on nightshift/aakup-kcnoqxzkuevsee.",
+            "characterization": {
+              "files": [],
+              "note": "rule S7721 does not need characterization tests"
+            },
+            "tirion": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": {
+                "status": "completed"
+              },
+              "sessionId": "sess_1464a33119c7a416",
+              "durationMs": 11327,
+              "finalText": "Moved the `prepare` function in `src/effects/subplasma.js` out of `module.exports` to the module's outer scope, matching `render`, with no behavior change. Verified the module loads and all 28 tests pass."
+            },
+            "at": "2026-12-21T01:20:07.041Z"
+          }
+        }
+      ]
+    },
+    "graphFingerprint": "2cc3b0131b50a05f17a54f6739ef794c9530d12748e2133de3432a8ce3477b11"
+  }
+}

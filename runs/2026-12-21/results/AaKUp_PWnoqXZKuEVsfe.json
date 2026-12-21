@@ -1,0 +1,34 @@
+{
+  "issueKey": "AaKUp_PWnoqXZKuEVsfe",
+  "rule": "javascript:S3358",
+  "message": "Extract this nested ternary operation into an independent statement.",
+  "file": "src/tgen-generator.js",
+  "outcome": "fixed",
+  "branch": "nightshift/aakup-pwnoqxzkuevsfe",
+  "changedFiles": [
+    "src/tgen-generator.js",
+    "test/test.js"
+  ],
+  "testsOk": true,
+  "gateStatus": "OK",
+  "prUrl": "https://github.com/shreepalgoyal/tgen/pull/9",
+  "review": "APPROVE - Extracts nested ternary into equivalent if statements; behavior unchanged and tests preserved.",
+  "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/9",
+  "characterization": {
+    "files": [
+      "test/test.js"
+    ],
+    "note": ""
+  },
+  "tirion": {
+    "ok": true,
+    "exitCode": 0,
+    "outcome": {
+      "status": "completed"
+    },
+    "sessionId": "sess_a3909f54e760a401",
+    "durationMs": 36735,
+    "finalText": "I replaced the nested ternary in `InElastic` (`src/tgen-generator.js:713`) with two early-return `if` checks and a final return, preserving the existing behavior. `npm test` passes with all 31 tests.\n\nThe background task locating the workspace memory file has finished. No further action needed; the fix and test run remain complete."
+  },
+  "at": "2026-12-20T23:02:09.407Z"
+}

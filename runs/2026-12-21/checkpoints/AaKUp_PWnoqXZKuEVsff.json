@@ -1,0 +1,833 @@
+{
+  "savedAt": "2026-12-20T22:29:35.991Z",
+  "workflowRunId": "workflow_run_28397369-a3d6-4c2f-a870-0f31bb6da383",
+  "checkpoint": {
+    "id": "workflow_checkpoint_d9d40831-28fc-4cc7-a519-4c79f2807799",
+    "phase": "finished",
+    "superstep": 9,
+    "createdAt": "2026-12-20T22:29:35.991Z",
+    "completedNodeIds": [
+      "issue",
+      "branch",
+      "characterize",
+      "fix",
+      "diff",
+      "review",
+      "commit",
+      "verify",
+      "publish",
+      "result"
+    ],
+    "scheduledNodeIds": [
+      "issue",
+      "branch",
+      "characterize",
+      "fix",
+      "diff",
+      "review",
+      "commit",
+      "verify",
+      "publish",
+      "result"
+    ],
+    "matchedEdgeIds": [
+      "issue-branch",
+      "branch-characterize",
+      "characterize-fix",
+      "fix-diff",
+      "diff-review",
+      "review-commit",
+      "commit-verify",
+      "verify-publish",
+      "publish-result"
+    ],
+    "nextNodeIds": [],
+    "state": {
+      "input": {
+        "key": "AaKUp_PWnoqXZKuEVsff",
+        "rule": "javascript:S3358",
+        "message": "Extract this nested ternary operation into an independent statement.",
+        "file": "src/tgen-generator.js",
+        "line": 724,
+        "severity": "MAJOR",
+        "type": "CODE_SMELL"
+      },
+      "nodes": {
+        "issue": {
+          "key": "AaKUp_PWnoqXZKuEVsff",
+          "rule": "javascript:S3358",
+          "message": "Extract this nested ternary operation into an independent statement.",
+          "file": "src/tgen-generator.js",
+          "line": 724,
+          "severity": "MAJOR",
+          "type": "CODE_SMELL"
+        },
+        "branch": {
+          "id": "tool_call_a1ba10f2-567e-403e-97e5-49c55e3ba729",
+          "name": "prepare_branch",
+          "ok": true,
+          "content": {
+            "ok": true,
+            "branch": "nightshift/aakup-pwnoqxzkuevsff",
+            "created": true,
+            "error": ""
+          },
+          "metadata": {
+            "durationMs": 101
+          }
+        },
+        "characterize": {
+          "id": "tool_call_70deec53-1ce2-49d7-b039-e6a02aba7f90",
+          "name": "characterize",
+          "ok": true,
+          "content": {
+            "attempted": true,
+            "ok": true,
+            "committed": true,
+            "files": [
+              "test/test.js"
+            ],
+            "sha": "ee3cfcc",
+            "reason": "",
+            "finalText": "Added an `easing` → `OutElastic` test suite in `test/test.js` covering the `x === 0` (`0`) and `x === 1` (`1`) special-case branches plus intermediate values (`0.25`, `0.5`, `0.75`) through the elastic formula. All 31 tests pass on the unchanged production code, and only `test/test.js` was modified.",
+            "sessionId": "sess_af2cd02758e9eef4",
+            "durationMs": 40125
+          },
+          "metadata": {
+            "durationMs": 41006
+          }
+        },
+        "fix": {
+          "id": "tool_call_eec3b2c1-691d-401a-8dd4-19b85d38539b",
+          "name": "tirion_fix",
+          "ok": true,
+          "content": {
+            "ok": true,
+            "exitCode": 0,
+            "outcome": {
+              "status": "completed"
+            },
+            "finalText": "Replaced the nested ternary in `OutElastic` (src/tgen-generator.js:724) with two early-return `if` statements for `x === 0` and `x === 1`, preserving the original results. All 31 existing tests pass via `npm test`.",
+            "sessionId": "sess_13c5947dde5608bd",
+            "durationMs": 9995,
+            "attempts": 1
+          },
+          "metadata": {
+            "durationMs": 9995
+          }
+        },
+        "diff": {
+          "id": "tool_call_f991bf3d-ba85-42af-b173-0a5e607c1c26",
+          "name": "diff_pending",
+          "ok": true,
+          "content": {
+            "diff": "Committed characterization tests (first commit):\ndiff --git a/test/test.js b/test/test.js\nindex 608f6e8..92385a4 100644\n--- a/test/test.js\n+++ b/test/test.js\n@@ -983,4 +983,29 @@ describe(\"tgen\", function () {\n     assert.strictEqual(pixel6[3], 255);\n   });\n \n+  describe(\"easing\", function () {\n+    describe(\"OutElastic\", function () {\n+      it(\"returns 0 for x === 0\", function () {\n+        const generator = tgen.init();\n+\n+        assert.strictEqual(generator.easing.OutElastic(0), 0);\n+      });\n+\n+      it(\"returns 1 for x === 1\", function () {\n+        const generator = tgen.init();\n+\n+        assert.strictEqual(generator.easing.OutElastic(1), 1);\n+      });\n+\n+      it(\"evaluates the elastic formula for intermediate values\", function () {\n+        const generator = tgen.init();\n+        generator.easing.c4 = (2 * Math.PI) / 3;\n+\n+        assertFloatEqual(generator.easing.OutElastic(0.5), 1.015625);\n+        assertFloatEqual(generator.easing.OutElastic(0.25), 0.9116116523516816);\n+        assertFloatEqual(generator.easing.OutElastic(0.75), 1.00552427172802);\n+      });\n+    });\n+  });\n+\n });\n\nPending fix diff:\ndiff --git a/src/tgen-generator.js b/src/tgen-generator.js\nindex 14b6a8b..5e52c88 100644\n--- a/src/tgen-generator.js\n+++ b/src/tgen-generator.js\n@@ -719,11 +719,13 @@ module.exports = function (tgen) {\n       },\n \n       OutElastic(x) {\n-        return x === 0\n-          ? 0\n-          : x === 1\n-          ? 1\n-          : Math.pow(2, -10 * x) * Math.sin((x * 10 - 0.75) * this.c4) + 1;\n+        if (x === 0) {\n+          return 0;\n+        }\n+        if (x === 1) {\n+          return 1;\n+        }\n+        return Math.pow(2, -10 * x) * Math.sin((x * 10 - 0.75) * this.c4) + 1;\n       },\n \n       InOutElastic(x) {"
+          },
+          "metadata": {
+            "durationMs": 27
+          }
+        },
+        "review": {
+          "id": "run_fbbf759f-3b6c-45f7-943a-17f62b6b55ed",
+          "agentId": "reviewer",
+          "sessionId": "session_d0a16bca-17b2-46cd-92dc-0fda1dc057f1",
+          "traceId": "trace_b915fe71-6f13-4317-81f7-09a73b1f11ad",
+          "content": "APPROVE: Nested ternary extracted to equivalent if/return statements, behavior preserved; characterization tests added only.",
+          "toolResults": [],
+          "learningItems": 0,
+          "memoriesWritten": 0
+        },
+        "commit": {
+          "id": "tool_call_0fb1ffdb-f0c2-4f94-92aa-b723a63e315e",
+          "name": "commit_push",
+          "ok": true,
+          "content": {
+            "committed": true,
+            "pushed": true,
+            "changedFiles": [
+              "src/tgen-generator.js",
+              "test/test.js"
+            ],
+            "deniedPaths": [],
+            "error": ""
+          },
+          "metadata": {
+            "durationMs": 2590
+          }
+        },
+        "verify": {
+          "id": "tool_call_a7bcce70-c691-47e5-ac81-e3a2266a4401",
+          "name": "verify_issue",
+          "ok": true,
+          "content": {
+            "passed": true,
+            "testsOk": true,
+            "gateStatus": "OK",
+            "prNumber": 8,
+            "prUrl": "https://github.com/shreepalgoyal/tgen/pull/8",
+            "sonarAfter": "clear",
+            "deniedPaths": [],
+            "output": "tests passed; gate OK; rule no longer reported"
+          },
+          "metadata": {
+            "durationMs": 92919
+          }
+        },
+        "publish": {
+          "id": "tool_call_92ca131d-ecf7-4cf2-8e2e-52d827ad4e95",
+          "name": "publish_issue",
+          "ok": true,
+          "content": {
+            "issueKey": "AaKUp_PWnoqXZKuEVsff",
+            "rule": "javascript:S3358",
+            "message": "Extract this nested ternary operation into an independent statement.",
+            "file": "src/tgen-generator.js",
+            "outcome": "fixed",
+            "branch": "nightshift/aakup-pwnoqxzkuevsff",
+            "changedFiles": [
+              "src/tgen-generator.js",
+              "test/test.js"
+            ],
+            "testsOk": true,
+            "gateStatus": "OK",
+            "prUrl": "https://github.com/shreepalgoyal/tgen/pull/8",
+            "review": "APPROVE: Nested ternary extracted to equivalent if/return statements, behavior preserved; characterization tests added only.",
+            "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/8",
+            "characterization": {
+              "files": [
+                "test/test.js"
+              ],
+              "note": ""
+            },
+            "tirion": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": {
+                "status": "completed"
+              },
+              "sessionId": "sess_13c5947dde5608bd",
+              "durationMs": 9995,
+              "finalText": "Replaced the nested ternary in `OutElastic` (src/tgen-generator.js:724) with two early-return `if` statements for `x === 0` and `x === 1`, preserving the original results. All 31 existing tests pass via `npm test`."
+            },
+            "at": "2026-12-20T22:29:35.943Z"
+          },
+          "metadata": {
+            "durationMs": 3842
+          }
+        },
+        "result": {
+          "issueKey": "AaKUp_PWnoqXZKuEVsff",
+          "rule": "javascript:S3358",
+          "message": "Extract this nested ternary operation into an independent statement.",
+          "file": "src/tgen-generator.js",
+          "outcome": "fixed",
+          "branch": "nightshift/aakup-pwnoqxzkuevsff",
+          "changedFiles": [
+            "src/tgen-generator.js",
+            "test/test.js"
+          ],
+          "testsOk": true,
+          "gateStatus": "OK",
+          "prUrl": "https://github.com/shreepalgoyal/tgen/pull/8",
+          "review": "APPROVE: Nested ternary extracted to equivalent if/return statements, behavior preserved; characterization tests added only.",
+          "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/8",
+          "characterization": {
+            "files": [
+              "test/test.js"
+            ],
+            "note": ""
+          },
+          "tirion": {
+            "ok": true,
+            "exitCode": 0,
+            "outcome": {
+              "status": "completed"
+            },
+            "sessionId": "sess_13c5947dde5608bd",
+            "durationMs": 9995,
+            "finalText": "Replaced the nested ternary in `OutElastic` (src/tgen-generator.js:724) with two early-return `if` statements for `x === 0` and `x === 1`, preserving the original results. All 31 existing tests pass via `npm test`."
+          },
+          "at": "2026-12-20T22:29:35.943Z"
+        }
+      },
+      "steps": [
+        {
+          "nodeId": "issue",
+          "kind": "input",
+          "status": "succeeded",
+          "superstep": 0,
+          "startedAt": "2026-12-20T22:27:04.173Z",
+          "endedAt": "2026-12-20T22:27:04.174Z",
+          "input": {
+            "key": "AaKUp_PWnoqXZKuEVsff",
+            "rule": "javascript:S3358",
+            "message": "Extract this nested ternary operation into an independent statement.",
+            "file": "src/tgen-generator.js",
+            "line": 724,
+            "severity": "MAJOR",
+            "type": "CODE_SMELL"
+          },
+          "output": {
+            "key": "AaKUp_PWnoqXZKuEVsff",
+            "rule": "javascript:S3358",
+            "message": "Extract this nested ternary operation into an independent statement.",
+            "file": "src/tgen-generator.js",
+            "line": 724,
+            "severity": "MAJOR",
+            "type": "CODE_SMELL"
+          }
+        },
+        {
+          "nodeId": "branch",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 1,
+          "startedAt": "2026-12-20T22:27:04.174Z",
+          "endedAt": "2026-12-20T22:27:04.276Z",
+          "input": {
+            "key": "AaKUp_PWnoqXZKuEVsff",
+            "rule": "javascript:S3358",
+            "message": "Extract this nested ternary operation into an independent statement.",
+            "file": "src/tgen-generator.js",
+            "line": 724,
+            "severity": "MAJOR",
+            "type": "CODE_SMELL"
+          },
+          "output": {
+            "id": "tool_call_a1ba10f2-567e-403e-97e5-49c55e3ba729",
+            "name": "prepare_branch",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "nightshift/aakup-pwnoqxzkuevsff",
+              "created": true,
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 101
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_a1ba10f2-567e-403e-97e5-49c55e3ba729",
+            "name": "prepare_branch",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "nightshift/aakup-pwnoqxzkuevsff",
+              "created": true,
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 101
+            }
+          }
+        },
+        {
+          "nodeId": "characterize",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 2,
+          "startedAt": "2026-12-20T22:27:04.277Z",
+          "endedAt": "2026-12-20T22:27:45.284Z",
+          "input": {
+            "id": "tool_call_a1ba10f2-567e-403e-97e5-49c55e3ba729",
+            "name": "prepare_branch",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "nightshift/aakup-pwnoqxzkuevsff",
+              "created": true,
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 101
+            }
+          },
+          "output": {
+            "id": "tool_call_70deec53-1ce2-49d7-b039-e6a02aba7f90",
+            "name": "characterize",
+            "ok": true,
+            "content": {
+              "attempted": true,
+              "ok": true,
+              "committed": true,
+              "files": [
+                "test/test.js"
+              ],
+              "sha": "ee3cfcc",
+              "reason": "",
+              "finalText": "Added an `easing` → `OutElastic` test suite in `test/test.js` covering the `x === 0` (`0`) and `x === 1` (`1`) special-case branches plus intermediate values (`0.25`, `0.5`, `0.75`) through the elastic formula. All 31 tests pass on the unchanged production code, and only `test/test.js` was modified.",
+              "sessionId": "sess_af2cd02758e9eef4",
+              "durationMs": 40125
+            },
+            "metadata": {
+              "durationMs": 41006
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_70deec53-1ce2-49d7-b039-e6a02aba7f90",
+            "name": "characterize",
+            "ok": true,
+            "content": {
+              "attempted": true,
+              "ok": true,
+              "committed": true,
+              "files": [
+                "test/test.js"
+              ],
+              "sha": "ee3cfcc",
+              "reason": "",
+              "finalText": "Added an `easing` → `OutElastic` test suite in `test/test.js` covering the `x === 0` (`0`) and `x === 1` (`1`) special-case branches plus intermediate values (`0.25`, `0.5`, `0.75`) through the elastic formula. All 31 tests pass on the unchanged production code, and only `test/test.js` was modified.",
+              "sessionId": "sess_af2cd02758e9eef4",
+              "durationMs": 40125
+            },
+            "metadata": {
+              "durationMs": 41006
+            }
+          }
+        },
+        {
+          "nodeId": "fix",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 3,
+          "startedAt": "2026-12-20T22:27:45.285Z",
+          "endedAt": "2026-12-20T22:27:55.281Z",
+          "input": {
+            "id": "tool_call_70deec53-1ce2-49d7-b039-e6a02aba7f90",
+            "name": "characterize",
+            "ok": true,
+            "content": {
+              "attempted": true,
+              "ok": true,
+              "committed": true,
+              "files": [
+                "test/test.js"
+              ],
+              "sha": "ee3cfcc",
+              "reason": "",
+              "finalText": "Added an `easing` → `OutElastic` test suite in `test/test.js` covering the `x === 0` (`0`) and `x === 1` (`1`) special-case branches plus intermediate values (`0.25`, `0.5`, `0.75`) through the elastic formula. All 31 tests pass on the unchanged production code, and only `test/test.js` was modified.",
+              "sessionId": "sess_af2cd02758e9eef4",
+              "durationMs": 40125
+            },
+            "metadata": {
+              "durationMs": 41006
+            }
+          },
+          "output": {
+            "id": "tool_call_eec3b2c1-691d-401a-8dd4-19b85d38539b",
+            "name": "tirion_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": {
+                "status": "completed"
+              },
+              "finalText": "Replaced the nested ternary in `OutElastic` (src/tgen-generator.js:724) with two early-return `if` statements for `x === 0` and `x === 1`, preserving the original results. All 31 existing tests pass via `npm test`.",
+              "sessionId": "sess_13c5947dde5608bd",
+              "durationMs": 9995,
+              "attempts": 1
+            },
+            "metadata": {
+              "durationMs": 9995
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_eec3b2c1-691d-401a-8dd4-19b85d38539b",
+            "name": "tirion_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": {
+                "status": "completed"
+              },
+              "finalText": "Replaced the nested ternary in `OutElastic` (src/tgen-generator.js:724) with two early-return `if` statements for `x === 0` and `x === 1`, preserving the original results. All 31 existing tests pass via `npm test`.",
+              "sessionId": "sess_13c5947dde5608bd",
+              "durationMs": 9995,
+              "attempts": 1
+            },
+            "metadata": {
+              "durationMs": 9995
+            }
+          }
+        },
+        {
+          "nodeId": "diff",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 4,
+          "startedAt": "2026-12-20T22:27:55.282Z",
+          "endedAt": "2026-12-20T22:27:55.309Z",
+          "input": {
+            "id": "tool_call_eec3b2c1-691d-401a-8dd4-19b85d38539b",
+            "name": "tirion_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": {
+                "status": "completed"
+              },
+              "finalText": "Replaced the nested ternary in `OutElastic` (src/tgen-generator.js:724) with two early-return `if` statements for `x === 0` and `x === 1`, preserving the original results. All 31 existing tests pass via `npm test`.",
+              "sessionId": "sess_13c5947dde5608bd",
+              "durationMs": 9995,
+              "attempts": 1
+            },
+            "metadata": {
+              "durationMs": 9995
+            }
+          },
+          "output": {
+            "id": "tool_call_f991bf3d-ba85-42af-b173-0a5e607c1c26",
+            "name": "diff_pending",
+            "ok": true,
+            "content": {
+              "diff": "Committed characterization tests (first commit):\ndiff --git a/test/test.js b/test/test.js\nindex 608f6e8..92385a4 100644\n--- a/test/test.js\n+++ b/test/test.js\n@@ -983,4 +983,29 @@ describe(\"tgen\", function () {\n     assert.strictEqual(pixel6[3], 255);\n   });\n \n+  describe(\"easing\", function () {\n+    describe(\"OutElastic\", function () {\n+      it(\"returns 0 for x === 0\", function () {\n+        const generator = tgen.init();\n+\n+        assert.strictEqual(generator.easing.OutElastic(0), 0);\n+      });\n+\n+      it(\"returns 1 for x === 1\", function () {\n+        const generator = tgen.init();\n+\n+        assert.strictEqual(generator.easing.OutElastic(1), 1);\n+      });\n+\n+      it(\"evaluates the elastic formula for intermediate values\", function () {\n+        const generator = tgen.init();\n+        generator.easing.c4 = (2 * Math.PI) / 3;\n+\n+        assertFloatEqual(generator.easing.OutElastic(0.5), 1.015625);\n+        assertFloatEqual(generator.easing.OutElastic(0.25), 0.9116116523516816);\n+        assertFloatEqual(generator.easing.OutElastic(0.75), 1.00552427172802);\n+      });\n+    });\n+  });\n+\n });\n\nPending fix diff:\ndiff --git a/src/tgen-generator.js b/src/tgen-generator.js\nindex 14b6a8b..5e52c88 100644\n--- a/src/tgen-generator.js\n+++ b/src/tgen-generator.js\n@@ -719,11 +719,13 @@ module.exports = function (tgen) {\n       },\n \n       OutElastic(x) {\n-        return x === 0\n-          ? 0\n-          : x === 1\n-          ? 1\n-          : Math.pow(2, -10 * x) * Math.sin((x * 10 - 0.75) * this.c4) + 1;\n+        if (x === 0) {\n+          return 0;\n+        }\n+        if (x === 1) {\n+          return 1;\n+        }\n+        return Math.pow(2, -10 * x) * Math.sin((x * 10 - 0.75) * this.c4) + 1;\n       },\n \n       InOutElastic(x) {"
+            },
+            "metadata": {
+              "durationMs": 27
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_f991bf3d-ba85-42af-b173-0a5e607c1c26",
+            "name": "diff_pending",
+            "ok": true,
+            "content": {
+              "diff": "Committed characterization tests (first commit):\ndiff --git a/test/test.js b/test/test.js\nindex 608f6e8..92385a4 100644\n--- a/test/test.js\n+++ b/test/test.js\n@@ -983,4 +983,29 @@ describe(\"tgen\", function () {\n     assert.strictEqual(pixel6[3], 255);\n   });\n \n+  describe(\"easing\", function () {\n+    describe(\"OutElastic\", function () {\n+      it(\"returns 0 for x === 0\", function () {\n+        const generator = tgen.init();\n+\n+        assert.strictEqual(generator.easing.OutElastic(0), 0);\n+      });\n+\n+      it(\"returns 1 for x === 1\", function () {\n+        const generator = tgen.init();\n+\n+        assert.strictEqual(generator.easing.OutElastic(1), 1);\n+      });\n+\n+      it(\"evaluates the elastic formula for intermediate values\", function () {\n+        const generator = tgen.init();\n+        generator.easing.c4 = (2 * Math.PI) / 3;\n+\n+        assertFloatEqual(generator.easing.OutElastic(0.5), 1.015625);\n+        assertFloatEqual(generator.easing.OutElastic(0.25), 0.9116116523516816);\n+        assertFloatEqual(generator.easing.OutElastic(0.75), 1.00552427172802);\n+      });\n+    });\n+  });\n+\n });\n\nPending fix diff:\ndiff --git a/src/tgen-generator.js b/src/tgen-generator.js\nindex 14b6a8b..5e52c88 100644\n--- a/src/tgen-generator.js\n+++ b/src/tgen-generator.js\n@@ -719,11 +719,13 @@ module.exports = function (tgen) {\n       },\n \n       OutElastic(x) {\n-        return x === 0\n-          ? 0\n-          : x === 1\n-          ? 1\n-          : Math.pow(2, -10 * x) * Math.sin((x * 10 - 0.75) * this.c4) + 1;\n+        if (x === 0) {\n+          return 0;\n+        }\n+        if (x === 1) {\n+          return 1;\n+        }\n+        return Math.pow(2, -10 * x) * Math.sin((x * 10 - 0.75) * this.c4) + 1;\n       },\n \n       InOutElastic(x) {"
+            },
+            "metadata": {
+              "durationMs": 27
+            }
+          }
+        },
+        {
+          "nodeId": "review",
+          "kind": "agent",
+          "status": "succeeded",
+          "superstep": 5,
+          "startedAt": "2026-12-20T22:27:55.310Z",
+          "endedAt": "2026-12-20T22:27:56.627Z",
+          "input": "Review one autonomous fix.\nIssue AaKUp_PWnoqXZKuEVsff (javascript:S3358): Extract this nested ternary operation into an independent statement.\nFile: src/tgen-generator.js\nDiff (any committed characterization tests first, then the pending fix):\nCommitted characterization tests (first commit):\ndiff --git a/test/test.js b/test/test.js\nindex 608f6e8..92385a4 100644\n--- a/test/test.js\n+++ b/test/test.js\n@@ -983,4 +983,29 @@ describe(\"tgen\", function () {\n     assert.strictEqual(pixel6[3], 255);\n   });\n \n+  describe(\"easing\", function () {\n+    describe(\"OutElastic\", function () {\n+      it(\"returns 0 for x === 0\", function () {\n+        const generator = tgen.init();\n+\n+        assert.strictEqual(generator.easing.OutElastic(0), 0);\n+      });\n+\n+      it(\"returns 1 for x === 1\", function () {\n+        const generator = tgen.init();\n+\n+        assert.strictEqual(generator.easing.OutElastic(1), 1);\n+      });\n+\n+      it(\"evaluates the elastic formula for intermediate values\", function () {\n+        const generator = tgen.init();\n+        generator.easing.c4 = (2 * Math.PI) / 3;\n+\n+        assertFloatEqual(generator.easing.OutElastic(0.5), 1.015625);\n+        assertFloatEqual(generator.easing.OutElastic(0.25), 0.9116116523516816);\n+        assertFloatEqual(generator.easing.OutElastic(0.75), 1.00552427172802);\n+      });\n+    });\n+  });\n+\n });\n\nPending fix diff:\ndiff --git a/src/tgen-generator.js b/src/tgen-generator.js\nindex 14b6a8b..5e52c88 100644\n--- a/src/tgen-generator.js\n+++ b/src/tgen-generator.js\n@@ -719,11 +719,13 @@ module.exports = function (tgen) {\n       },\n \n       OutElastic(x) {\n-        return x === 0\n-          ? 0\n-          : x === 1\n-          ? 1\n-          : Math.pow(2, -10 * x) * Math.sin((x * 10 - 0.75) * this.c4) + 1;\n+        if (x === 0) {\n+          return 0;\n+        }\n+        if (x === 1) {\n+          return 1;\n+        }\n+        return Math.pow(2, -10 * x) * Math.sin((x * 10 - 0.75) * this.c4) + 1;\n       },\n \n       InOutElastic(x) {\n\nReject if the fix weakens or deletes characterization tests or changes behavior for a code smell. Reply with one line: APPROVE or REJECT: <short reason>.",
+          "output": {
+            "id": "run_fbbf759f-3b6c-45f7-943a-17f62b6b55ed",
+            "agentId": "reviewer",
+            "sessionId": "session_d0a16bca-17b2-46cd-92dc-0fda1dc057f1",
+            "traceId": "trace_b915fe71-6f13-4317-81f7-09a73b1f11ad",
+            "content": "APPROVE: Nested ternary extracted to equivalent if/return statements, behavior preserved; characterization tests added only.",
+            "toolResults": [],
+            "learningItems": 0,
+            "memoriesWritten": 0
+          },
+          "runtimeRunId": "run_fbbf759f-3b6c-45f7-943a-17f62b6b55ed",
+          "runtimeTraceId": "trace_b915fe71-6f13-4317-81f7-09a73b1f11ad",
+          "attempts": 1
+        },
+        {
+          "nodeId": "commit",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 6,
+          "startedAt": "2026-12-20T22:27:56.629Z",
+          "endedAt": "2026-12-20T22:27:59.220Z",
+          "input": {
+            "id": "run_fbbf759f-3b6c-45f7-943a-17f62b6b55ed",
+            "agentId": "reviewer",
+            "sessionId": "session_d0a16bca-17b2-46cd-92dc-0fda1dc057f1",
+            "traceId": "trace_b915fe71-6f13-4317-81f7-09a73b1f11ad",
+            "content": "APPROVE: Nested ternary extracted to equivalent if/return statements, behavior preserved; characterization tests added only.",
+            "toolResults": [],
+            "learningItems": 0,
+            "memoriesWritten": 0
+          },
+          "output": {
+            "id": "tool_call_0fb1ffdb-f0c2-4f94-92aa-b723a63e315e",
+            "name": "commit_push",
+            "ok": true,
+            "content": {
+              "committed": true,
+              "pushed": true,
+              "changedFiles": [
+                "src/tgen-generator.js",
+                "test/test.js"
+              ],
+              "deniedPaths": [],
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 2590
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_0fb1ffdb-f0c2-4f94-92aa-b723a63e315e",
+            "name": "commit_push",
+            "ok": true,
+            "content": {
+              "committed": true,
+              "pushed": true,
+              "changedFiles": [
+                "src/tgen-generator.js",
+                "test/test.js"
+              ],
+              "deniedPaths": [],
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 2590
+            }
+          }
+        },
+        {
+          "nodeId": "verify",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 7,
+          "startedAt": "2026-12-20T22:27:59.221Z",
+          "endedAt": "2026-12-20T22:29:32.141Z",
+          "input": {
+            "id": "tool_call_0fb1ffdb-f0c2-4f94-92aa-b723a63e315e",
+            "name": "commit_push",
+            "ok": true,
+            "content": {
+              "committed": true,
+              "pushed": true,
+              "changedFiles": [
+                "src/tgen-generator.js",
+                "test/test.js"
+              ],
+              "deniedPaths": [],
+              "error": ""
+            },
+            "metadata": {
+              "durationMs": 2590
+            }
+          },
+          "output": {
+            "id": "tool_call_a7bcce70-c691-47e5-ac81-e3a2266a4401",
+            "name": "verify_issue",
+            "ok": true,
+            "content": {
+              "passed": true,
+              "testsOk": true,
+              "gateStatus": "OK",
+              "prNumber": 8,
+              "prUrl": "https://github.com/shreepalgoyal/tgen/pull/8",
+              "sonarAfter": "clear",
+              "deniedPaths": [],
+              "output": "tests passed; gate OK; rule no longer reported"
+            },
+            "metadata": {
+              "durationMs": 92919
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_a7bcce70-c691-47e5-ac81-e3a2266a4401",
+            "name": "verify_issue",
+            "ok": true,
+            "content": {
+              "passed": true,
+              "testsOk": true,
+              "gateStatus": "OK",
+              "prNumber": 8,
+              "prUrl": "https://github.com/shreepalgoyal/tgen/pull/8",
+              "sonarAfter": "clear",
+              "deniedPaths": [],
+              "output": "tests passed; gate OK; rule no longer reported"
+            },
+            "metadata": {
+              "durationMs": 92919
+            }
+          }
+        },
+        {
+          "nodeId": "publish",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 8,
+          "startedAt": "2026-12-20T22:29:32.144Z",
+          "endedAt": "2026-12-20T22:29:35.988Z",
+          "input": {
+            "id": "tool_call_a7bcce70-c691-47e5-ac81-e3a2266a4401",
+            "name": "verify_issue",
+            "ok": true,
+            "content": {
+              "passed": true,
+              "testsOk": true,
+              "gateStatus": "OK",
+              "prNumber": 8,
+              "prUrl": "https://github.com/shreepalgoyal/tgen/pull/8",
+              "sonarAfter": "clear",
+              "deniedPaths": [],
+              "output": "tests passed; gate OK; rule no longer reported"
+            },
+            "metadata": {
+              "durationMs": 92919
+            }
+          },
+          "output": {
+            "id": "tool_call_92ca131d-ecf7-4cf2-8e2e-52d827ad4e95",
+            "name": "publish_issue",
+            "ok": true,
+            "content": {
+              "issueKey": "AaKUp_PWnoqXZKuEVsff",
+              "rule": "javascript:S3358",
+              "message": "Extract this nested ternary operation into an independent statement.",
+              "file": "src/tgen-generator.js",
+              "outcome": "fixed",
+              "branch": "nightshift/aakup-pwnoqxzkuevsff",
+              "changedFiles": [
+                "src/tgen-generator.js",
+                "test/test.js"
+              ],
+              "testsOk": true,
+              "gateStatus": "OK",
+              "prUrl": "https://github.com/shreepalgoyal/tgen/pull/8",
+              "review": "APPROVE: Nested ternary extracted to equivalent if/return statements, behavior preserved; characterization tests added only.",
+              "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/8",
+              "characterization": {
+                "files": [
+                  "test/test.js"
+                ],
+                "note": ""
+              },
+              "tirion": {
+                "ok": true,
+                "exitCode": 0,
+                "outcome": {
+                  "status": "completed"
+                },
+                "sessionId": "sess_13c5947dde5608bd",
+                "durationMs": 9995,
+                "finalText": "Replaced the nested ternary in `OutElastic` (src/tgen-generator.js:724) with two early-return `if` statements for `x === 0` and `x === 1`, preserving the original results. All 31 existing tests pass via `npm test`."
+              },
+              "at": "2026-12-20T22:29:35.943Z"
+            },
+            "metadata": {
+              "durationMs": 3842
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_92ca131d-ecf7-4cf2-8e2e-52d827ad4e95",
+            "name": "publish_issue",
+            "ok": true,
+            "content": {
+              "issueKey": "AaKUp_PWnoqXZKuEVsff",
+              "rule": "javascript:S3358",
+              "message": "Extract this nested ternary operation into an independent statement.",
+              "file": "src/tgen-generator.js",
+              "outcome": "fixed",
+              "branch": "nightshift/aakup-pwnoqxzkuevsff",
+              "changedFiles": [
+                "src/tgen-generator.js",
+                "test/test.js"
+              ],
+              "testsOk": true,
+              "gateStatus": "OK",
+              "prUrl": "https://github.com/shreepalgoyal/tgen/pull/8",
+              "review": "APPROVE: Nested ternary extracted to equivalent if/return statements, behavior preserved; characterization tests added only.",
+              "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/8",
+              "characterization": {
+                "files": [
+                  "test/test.js"
+                ],
+                "note": ""
+              },
+              "tirion": {
+                "ok": true,
+                "exitCode": 0,
+                "outcome": {
+                  "status": "completed"
+                },
+                "sessionId": "sess_13c5947dde5608bd",
+                "durationMs": 9995,
+                "finalText": "Replaced the nested ternary in `OutElastic` (src/tgen-generator.js:724) with two early-return `if` statements for `x === 0` and `x === 1`, preserving the original results. All 31 existing tests pass via `npm test`."
+              },
+              "at": "2026-12-20T22:29:35.943Z"
+            },
+            "metadata": {
+              "durationMs": 3842
+            }
+          }
+        },
+        {
+          "nodeId": "result",
+          "kind": "output",
+          "status": "succeeded",
+          "superstep": 9,
+          "startedAt": "2026-12-20T22:29:35.989Z",
+          "endedAt": "2026-12-20T22:29:35.989Z",
+          "input": {
+            "issueKey": "AaKUp_PWnoqXZKuEVsff",
+            "rule": "javascript:S3358",
+            "message": "Extract this nested ternary operation into an independent statement.",
+            "file": "src/tgen-generator.js",
+            "outcome": "fixed",
+            "branch": "nightshift/aakup-pwnoqxzkuevsff",
+            "changedFiles": [
+              "src/tgen-generator.js",
+              "test/test.js"
+            ],
+            "testsOk": true,
+            "gateStatus": "OK",
+            "prUrl": "https://github.com/shreepalgoyal/tgen/pull/8",
+            "review": "APPROVE: Nested ternary extracted to equivalent if/return statements, behavior preserved; characterization tests added only.",
+            "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/8",
+            "characterization": {
+              "files": [
+                "test/test.js"
+              ],
+              "note": ""
+            },
+            "tirion": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": {
+                "status": "completed"
+              },
+              "sessionId": "sess_13c5947dde5608bd",
+              "durationMs": 9995,
+              "finalText": "Replaced the nested ternary in `OutElastic` (src/tgen-generator.js:724) with two early-return `if` statements for `x === 0` and `x === 1`, preserving the original results. All 31 existing tests pass via `npm test`."
+            },
+            "at": "2026-12-20T22:29:35.943Z"
+          },
+          "output": {
+            "issueKey": "AaKUp_PWnoqXZKuEVsff",
+            "rule": "javascript:S3358",
+            "message": "Extract this nested ternary operation into an independent statement.",
+            "file": "src/tgen-generator.js",
+            "outcome": "fixed",
+            "branch": "nightshift/aakup-pwnoqxzkuevsff",
+            "changedFiles": [
+              "src/tgen-generator.js",
+              "test/test.js"
+            ],
+            "testsOk": true,
+            "gateStatus": "OK",
+            "prUrl": "https://github.com/shreepalgoyal/tgen/pull/8",
+            "review": "APPROVE: Nested ternary extracted to equivalent if/return statements, behavior preserved; characterization tests added only.",
+            "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/8",
+            "characterization": {
+              "files": [
+                "test/test.js"
+              ],
+              "note": ""
+            },
+            "tirion": {
+              "ok": true,
+              "exitCode": 0,
+              "outcome": {
+                "status": "completed"
+              },
+              "sessionId": "sess_13c5947dde5608bd",
+              "durationMs": 9995,
+              "finalText": "Replaced the nested ternary in `OutElastic` (src/tgen-generator.js:724) with two early-return `if` statements for `x === 0` and `x === 1`, preserving the original results. All 31 existing tests pass via `npm test`."
+            },
+            "at": "2026-12-20T22:29:35.943Z"
+          }
+        }
+      ]
+    },
+    "graphFingerprint": "2cc3b0131b50a05f17a54f6739ef794c9530d12748e2133de3432a8ce3477b11"
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "issueKey": "AaKUp_PWnoqXZKuEVsff",
+  "rule": "javascript:S3358",
+  "message": "Extract this nested ternary operation into an independent statement.",
+  "file": "src/tgen-generator.js",
+  "outcome": "fixed",
+  "branch": "nightshift/aakup-pwnoqxzkuevsff",
+  "changedFiles": [
+    "src/tgen-generator.js",
+    "test/test.js"
+  ],
+  "testsOk": true,
+  "gateStatus": "OK",
+  "prUrl": "https://github.com/shreepalgoyal/tgen/pull/8",
+  "review": "APPROVE: Nested ternary extracted to equivalent if/return statements, behavior preserved; characterization tests added only.",
+  "note": "Draft PR marked ready: https://github.com/shreepalgoyal/tgen/pull/8",
+  "characterization": {
+    "files": [
+      "test/test.js"
+    ],
+    "note": ""
+  },
+  "tirion": {
+    "ok": true,
+    "exitCode": 0,
+    "outcome": {
+      "status": "completed"
+    },
+    "sessionId": "sess_13c5947dde5608bd",
+    "durationMs": 9995,
+    "finalText": "Replaced the nested ternary in `OutElastic` (src/tgen-generator.js:724) with two early-return `if` statements for `x === 0` and `x === 1`, preserving the original results. All 31 existing tests pass via `npm test`."
+  },
+  "at": "2026-12-20T22:29:35.943Z"
+}

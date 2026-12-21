@@ -1,0 +1,31 @@
+{
+  "issueKey": "AaKUp_KCnoqXZKuEVseE",
+  "rule": "javascript:S7721",
+  "message": "Move function 'prepare' to the outer scope.",
+  "file": "src/effects/subplasma.js",
+  "outcome": "uncharacterized",
+  "branch": "nightshift/aakup-kcnoqxzkuevsee",
+  "changedFiles": [
+    "src/effects/subplasma.js"
+  ],
+  "testsOk": true,
+  "gateStatus": "NOT_RUN",
+  "prUrl": null,
+  "review": "APPROVE",
+  "note": "Tests passed but the changed code is not exercised by tests on nightshift/aakup-kcnoqxzkuevsee.",
+  "characterization": {
+    "files": [],
+    "note": "rule S7721 does not need characterization tests"
+  },
+  "tirion": {
+    "ok": true,
+    "exitCode": 0,
+    "outcome": {
+      "status": "completed"
+    },
+    "sessionId": "sess_1464a33119c7a416",
+    "durationMs": 11327,
+    "finalText": "Moved the `prepare` function in `src/effects/subplasma.js` out of `module.exports` to the module's outer scope, matching `render`, with no behavior change. Verified the module loads and all 28 tests pass."
+  },
+  "at": "2026-12-21T01:20:07.041Z"
+}

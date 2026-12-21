@@ -1,0 +1,35 @@
+{
+  "issueKey": "AaKUp_LEnoqXZKuEVsea",
+  "rule": "javascript:S3776",
+  "message": "Refactor this function to reduce its Cognitive Complexity from 19 to the 15 allowed.",
+  "file": "src/effects/colorplasma.js",
+  "outcome": "tirion-failed",
+  "branch": "nightshift/aakup-lenoqxzkuevsea",
+  "changedFiles": [
+    "src/effects/colorplasma.js",
+    "test/test.js"
+  ],
+  "testsOk": false,
+  "gateStatus": "NOT_RUN",
+  "prUrl": null,
+  "review": "APPROVE",
+  "note": "Tirion exited 1 ([object Object]). Branch nightshift/aakup-lenoqxzkuevsea left for review.",
+  "characterization": {
+    "files": [
+      "test/test.js"
+    ],
+    "note": ""
+  },
+  "tirion": {
+    "ok": false,
+    "exitCode": 1,
+    "outcome": {
+      "status": "incomplete",
+      "reason": "recovery_exhausted"
+    },
+    "sessionId": "sess_19f1f0c36424ec39",
+    "durationMs": 179597,
+    "finalText": "In `src/effects/colorplasma.js`, I extracted the square and diamond midpoint-displacement loops from the `channel` function into two local helper functions, reducing `channel`'s Cognitive Complexity well below 15 without changing its behavior. All 33 existing tests still pass.\n\nI refactored `src/effects/colorplasma.js` by extracting the square and diamond midpoint-displacement loops from `channel` into two local helper functions, preserving behavior and lowering its Cognitive Complexity below the 15 limit; `npm test` passes 33/33.\n\nThe `npx prettier --check src/effects/colorplasma.js` failure is not caused by my change: Prettier is not installed locally (no `node_modules/.bin/prettier`), so `npx` runs a newer Prettier version, and its reported differences are only on pre-existing, untouched lines (trailing commas at lines 35/163 and a long line 119). None of my edited lines appear in the Prettier diff, and fixing it would require reformatting unrelated lines or adding a dependency, both prohibited by the task."
+  },
+  "at": "2026-12-20T20:52:35.861Z"
+}
