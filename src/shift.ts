@@ -87,7 +87,7 @@ export async function runShift(config: Config, options: ShiftOptions = {}): Prom
       ticks += 1;
       let result: TickResult | undefined;
       try {
-        result = await tick(config, shiftDate, new Date(now()));
+        result = await tick(config, shiftDate, new Date(now()), () => now());
         if (result.status === "ran") ran += 1;
         else if (result.status === "idle") idle += 1;
         else errors += 1;

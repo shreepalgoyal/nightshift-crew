@@ -78,6 +78,16 @@ describe("tick", () => {
     expect(events.find((event) => event.kind === "tick.due")?.tickAt).toBe(T0.toISOString());
   });
 
+  it("advances the schedule using the caller's clock", async () => {
+    const root = tempDir();
+    const config = mockConfig(root, { intervalMs: 60_000 });
+    const finishedMs = T0.getTime() + 5_000;
+    const result = await tick(config, DATE, T0, () => finishedMs);
+    expect(result.status).toBe("ran");
+    const schedule = readJson<NightSchedule>(schedulePath(config))!;
+    expect(schedule.lastRunAt).toBe(new Date(finishedMs).toISOString());
+  });
+
   it("labels the log with the logical night date and excludes configured issue keys", async () => {
     const root = tempDir();
     const config = mockConfig(root, { intervalMs: 60_000, excludeIssueKeys: ["mock-issue-1"] });

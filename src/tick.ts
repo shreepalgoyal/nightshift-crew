@@ -82,7 +82,12 @@ function summarizeOutcome(outcome: NightOutcome): string {
  * - due -> marks the night active, runs/resumes the crew, then advances lastRunAt on success;
  * - crash mid-night -> activeDate and per-issue checkpoints let the next tick resume cleanly.
  */
-export async function tick(config: Config, date?: string, now = new Date()): Promise<TickResult> {
+export async function tick(
+  config: Config,
+  date?: string,
+  now = new Date(),
+  clock: () => number = () => Date.now()
+): Promise<TickResult> {
   const schedule = readSchedule(config);
   const nowIso = now.toISOString();
   const logDate = schedule.activeDate ?? date ?? nightDate(now);
@@ -127,7 +132,10 @@ export async function tick(config: Config, date?: string, now = new Date()): Pro
 
   try {
     const outcome = await runNight(config, targetDate, now, logger);
-    const finishedAt = new Date(Math.max(now.getTime(), Date.now())).toISOString();
+    // Use the same clock the caller used for `now` so a shift with an injected clock stays
+    // deterministic even when the tick takes real time (and production still advances from the
+    // actual completion time).
+    const finishedAt = new Date(Math.max(now.getTime(), clock())).toISOString();
     const completed: NightSchedule = {
       ...nextSchedule,
       lastRunAt: finishedAt,
