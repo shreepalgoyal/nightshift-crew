@@ -85,17 +85,16 @@ export function tirionChildEnv(
   return extra ? { ...env, ...extra } : env;
 }
 
-function spawnTirion(options: TirionRunOptions): Promise<SpawnOutcome> {
+const SANDBOX_PREFLIGHT_TIMEOUT_MS = 15_000;
+const SANDBOX_DOCTOR_ARGS = ["doctor", "--json", "--only", "sandbox", "--no-repo-profile", "--no-update-check"];
+
+function spawnTirion(options: TirionRunOptions, args: string[], timeoutMs: number): Promise<SpawnOutcome> {
   return new Promise((resolve) => {
-    const child = spawn(
-      options.bin,
-      ["--prompt", options.prompt, "--format", "result-json", "--prompt-permission-mode", "fail-on-ask"],
-      {
-        cwd: options.cwd,
-        env: tirionChildEnv(process.env, { ...TIRION_CHILD_DEFAULTS, ...options.env }),
-        stdio: ["ignore", "pipe", "pipe"]
-      }
-    );
+    const child = spawn(options.bin, args, {
+      cwd: options.cwd,
+      env: tirionChildEnv(process.env, { ...TIRION_CHILD_DEFAULTS, ...options.env }),
+      stdio: ["ignore", "pipe", "pipe"]
+    });
     let stdout = "";
     let stderr = "";
     let timedOut = false;
@@ -103,7 +102,7 @@ function spawnTirion(options: TirionRunOptions): Promise<SpawnOutcome> {
       timedOut = true;
       child.kill("SIGTERM");
       setTimeout(() => child.kill("SIGKILL"), 5_000).unref();
-    }, options.timeoutMs);
+    }, timeoutMs);
 
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
@@ -219,9 +218,87 @@ function parseTirionOutput(stdout: string, timedOut: boolean, exitCode: number |
   };
 }
 
+/** Returns null when the sandbox is available in required mode; otherwise a clear failure reason. */
+function sandboxPreflightReason(stdout: string): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout.trim());
+  } catch {
+    const output = stdout.trim().slice(0, 200);
+    return `doctor returned invalid JSON: ${output || "(empty output)"}`;
+  }
+  if (!parsed || typeof parsed !== "object") return "doctor returned an unexpected JSON report";
+  const root = parsed as Record<string, unknown>;
+  const data = root.data && typeof root.data === "object" ? (root.data as Record<string, unknown>) : root;
+  const rawChecks = Array.isArray(data.checks) ? data.checks : Array.isArray(root.checks) ? root.checks : [];
+  const sandbox = rawChecks.find(
+    (entry) => entry && typeof entry === "object" && (entry as Record<string, unknown>).name === "sandbox"
+  ) as Record<string, unknown> | undefined;
+  if (!sandbox) return "doctor report has no sandbox check";
+  const status = textField(sandbox.status);
+  const detail = textField(sandbox.detail);
+  if (status !== "ok") {
+    return `doctor sandbox check status is ${status || "missing"}${detail ? `: ${detail}` : ""}`;
+  }
+  if (sandbox.required_mode_supported !== true) {
+    return "doctor reports required shell sandbox mode is not supported";
+  }
+  return null;
+}
+
+/** Run the bounded doctor preflight before any prompt session; returns a failed result when unavailable. */
+async function preflightSandbox(options: TirionRunOptions): Promise<TirionResult | null> {
+  const startedAt = Date.now();
+  const timeoutMs = Math.min(Math.max(1, options.timeoutMs), SANDBOX_PREFLIGHT_TIMEOUT_MS);
+  const doctor = await spawnTirion(options, SANDBOX_DOCTOR_ARGS, timeoutMs);
+  const durationMs = Date.now() - startedAt;
+  const failed = (reason: string): TirionResult => {
+    const message = `sandbox preflight failed: ${reason}`;
+    return {
+      ok: false,
+      exitCode: null,
+      outcome: "sandbox-unavailable",
+      finalText: message,
+      sessionId: "",
+      usage: null,
+      provider: "",
+      configuredModel: "",
+      effectiveModel: "",
+      routes: [],
+      stderrTail: `${message}${doctor.stderr.trim() ? `\n${doctor.stderr.trim()}` : ""}`.slice(-2_000),
+      durationMs,
+      timedOut: doctor.timedOut,
+      attempts: 1
+    };
+  };
+  if (doctor.timedOut) return failed(`doctor timed out after ${timeoutMs}ms`);
+  if (doctor.exitCode === null) return failed(doctor.stderr.trim() || "doctor could not be spawned");
+  if (doctor.exitCode !== 0) {
+    const detail = doctor.stderr.trim() || `doctor exited with code ${doctor.exitCode}`;
+    return failed(`doctor exited ${doctor.exitCode}: ${detail}`);
+  }
+  const reason = sandboxPreflightReason(doctor.stdout);
+  return reason ? failed(reason) : null;
+}
+
 async function runTirionOnce(options: TirionRunOptions, attempt: number): Promise<TirionResult> {
   const startedAt = Date.now();
-  const { stdout, stderr, exitCode, timedOut } = await spawnTirion(options);
+  const { stdout, stderr, exitCode, timedOut } = await spawnTirion(
+    options,
+    [
+      "--prompt",
+      options.prompt,
+      "--format",
+      "result-json",
+      "--prompt-permission-mode",
+      "fail-on-ask",
+      "--access",
+      "workspace",
+      "--shell-sandbox",
+      "required"
+    ],
+    options.timeoutMs
+  );
   const durationMs = Date.now() - startedAt;
   const parsed = parseTirionOutput(stdout, timedOut, exitCode);
   return {
@@ -247,6 +324,8 @@ async function runTirionOnce(options: TirionRunOptions, attempt: number): Promis
  * it is a single JSON object carrying final_text, outcome, session_id and usage.
  */
 export async function runTirion(options: TirionRunOptions): Promise<TirionResult> {
+  const sandboxFailure = await preflightSandbox(options);
+  if (sandboxFailure) return sandboxFailure;
   const retries = Math.max(0, options.retries ?? 0);
   let result = await runTirionOnce(options, 1);
   for (let attempt = 2; !result.ok && result.exitCode === TIRION_TRANSIENT_EXIT && attempt <= retries + 1; attempt += 1) {

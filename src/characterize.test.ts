@@ -16,6 +16,10 @@ function writeFakeTirion(root: string): string {
     script,
     [
       "#!/bin/sh",
+      'if [ "$1" = "doctor" ]; then',
+      '  printf \'%s\\n\' \'{"schema":1,"command":"doctor.report","data":{"ok":true,"checks":[{"name":"sandbox","status":"ok","required_mode_supported":true}]}}\'',
+      "  exit 0",
+      "fi",
       'mode="$FAKE_TIRION_MODE"',
       'case "$mode" in',
       "  ok)",

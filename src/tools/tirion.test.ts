@@ -9,7 +9,24 @@ const fs = require("node:fs");
 const args = process.argv.slice(2);
 const prompt = args[args.indexOf("--prompt") + 1] ?? "";
 const mode = prompt.split(" ")[0];
-if (mode === "SLEEP") {
+if (process.env.FAKE_ARGS_LOG) fs.appendFileSync(process.env.FAKE_ARGS_LOG, JSON.stringify(args) + String.fromCharCode(10));
+if (args[0] === "doctor") {
+  const doctorMode = process.env.FAKE_DOCTOR ?? "ok";
+  if (doctorMode === "exit1") {
+    process.stderr.write("simulated doctor failure");
+    process.exitCode = 1;
+  } else if (doctorMode === "invalid") {
+    process.stdout.write("{not json");
+  } else if (doctorMode === "unavailable") {
+    process.stdout.write(JSON.stringify({ schema: 1, command: "doctor.report", data: { ok: false, checks: [{ name: "sandbox", status: "fail", required_mode_supported: true, detail: "sandbox backend unavailable" }] } }));
+  } else if (doctorMode === "unsupported") {
+    process.stdout.write(JSON.stringify({ schema: 1, command: "doctor.report", data: { ok: true, checks: [{ name: "sandbox", status: "ok", required_mode_supported: false, detail: "required mode unsupported" }] } }));
+  } else if (doctorMode === "missing") {
+    process.stdout.write(JSON.stringify({ schema: 1, command: "doctor.report", data: { ok: true, checks: [{ name: "other", status: "ok" }] } }));
+  } else {
+    process.stdout.write(JSON.stringify({ schema: 1, command: "doctor.report", data: { ok: true, checks: [{ name: "sandbox", status: "ok", required_mode_supported: true, backend: "macos-sandbox-exec" }] } }));
+  }
+} else if (mode === "SLEEP") {
   setTimeout(() => process.stdout.write(JSON.stringify({ final_text: "late" })), 10000);
 } else if (mode === "PLAIN") {
   process.stdout.write("plain answer");
@@ -123,6 +140,67 @@ describe("tirionChildEnv", () => {
 
 describe("runTirion", () => {
   const bin = fakeTirion();
+
+  it("preflights the sandbox and launches the prompt with explicit access and required shell sandbox flags", async () => {
+    const log = join(tempDir(), "args.log");
+    const result = await runTirion({
+      bin,
+      prompt: "FIX",
+      cwd: tempDir(),
+      timeoutMs: 5_000,
+      env: { FAKE_ARGS_LOG: log }
+    });
+    expect(result.ok).toBe(true);
+    const invocations = readFileSync(log, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as string[]);
+    expect(invocations[0]).toEqual(["doctor", "--json", "--only", "sandbox", "--no-repo-profile", "--no-update-check"]);
+    const promptArgs = invocations.filter((args) => args.includes("--prompt"));
+    expect(promptArgs).toHaveLength(1);
+    expect(promptArgs[0]).toEqual(
+      expect.arrayContaining([
+        "--prompt",
+        "FIX",
+        "--format",
+        "result-json",
+        "--prompt-permission-mode",
+        "fail-on-ask",
+        "--access",
+        "workspace",
+        "--shell-sandbox",
+        "required"
+      ])
+    );
+  });
+
+  it("fails closed before prompting when the sandbox preflight is unavailable", async () => {
+    for (const failure of ["unavailable", "invalid", "unsupported", "missing", "exit1"]) {
+      const log = join(tempDir(), `args-${failure}.log`);
+      const onRetry = vi.fn();
+      const result = await runTirion({
+        bin,
+        prompt: "FIX",
+        cwd: tempDir(),
+        timeoutMs: 5_000,
+        retries: 2,
+        retryDelayMs: 0,
+        onRetry,
+        env: { FAKE_DOCTOR: failure, FAKE_ARGS_LOG: log }
+      });
+      expect(result.ok, failure).toBe(false);
+      expect(result.outcome, failure).toBe("sandbox-unavailable");
+      expect(result.finalText, failure).toMatch(/sandbox/i);
+      expect(result.stderrTail, failure).toMatch(/sandbox/i);
+      expect(onRetry, failure).not.toHaveBeenCalled();
+      const invocations = readFileSync(log, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as string[]);
+      expect(invocations.filter((args) => args[0] === "doctor"), failure).toHaveLength(1);
+      expect(invocations.some((args) => args.includes("--prompt")), failure).toBe(false);
+    }
+  });
 
   it("parses the result-json output", async () => {
     const result = await runTirion({ bin, prompt: "FIX", cwd: tempDir(), timeoutMs: 5_000 });
