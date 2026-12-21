@@ -38,12 +38,16 @@ if (mode === "SLEEP") {
       ] }
     }
   }));
+} else if (mode === "OBJOUT") {
+  process.stdout.write(JSON.stringify({ final_text: "partial", outcome: { status: "failed" }, session_id: "s-obj" }));
 } else if (mode === "ENV") {
   process.stdout.write(JSON.stringify({ final_text: JSON.stringify({
     sonar: process.env.SONAR_TOKEN ?? null,
     gh: process.env.GITHUB_TOKEN ?? null,
     openai: process.env.OPENAI_API_KEY ?? null,
     extra: process.env.EXTRA_FLAG ?? null,
+    offline: process.env.npm_config_offline ?? null,
+    args,
   }) }));
 } else {
   process.stdout.write(JSON.stringify({ final_text: "ok", outcome: "completed", session_id: "s1", usage: { tokens: 3 } }));
@@ -75,6 +79,7 @@ describe("buildCharacterizePrompt", () => {
     expect(prompt).toContain("Only modify test files");
     expect(prompt).toContain("Tests must pass on the current, unchanged code");
     expect(prompt).toContain("Never modify .github/**");
+    expect(prompt).toContain("Do not run formatters, linters, or npx");
     expect(prompt).toContain("Do not commit, push, or open a pull request");
   });
 });
@@ -88,6 +93,8 @@ describe("buildFixPrompt", () => {
     expect(prompt).toContain("Problem: unused");
     expect(prompt).toContain("Do not commit, push, or open a pull request");
     expect(prompt).toContain("Never modify .github/**, lockfiles, package.json, or sonar-project.properties");
+    expect(prompt).toContain("Do not run formatters, linters, or npx");
+    expect(prompt).toContain("Do not create or delete temporary files outside the repository");
   });
 
   it("omits the line number when SonarQube reports none", () => {
@@ -156,6 +163,12 @@ describe("runTirion", () => {
     expect(bad).toMatchObject({ ok: true, finalText: "{not json", outcome: "completed" });
   });
 
+  it("flattens an object-valued outcome into readable text", async () => {
+    const result = await runTirion({ bin, prompt: "OBJOUT", cwd: tempDir(), timeoutMs: 5_000 });
+    expect(result.outcome).toBe("failed");
+    expect(result.finalText).toBe("partial");
+  });
+
   it("reports a failing run with stderr tail", async () => {
     const result = await runTirion({ bin, prompt: "FAIL", cwd: tempDir(), timeoutMs: 5_000 });
     expect(result.ok).toBe(false);
@@ -215,6 +228,10 @@ describe("runTirion", () => {
       timeoutMs: 5_000,
       env: { EXTRA_FLAG: "1" }
     });
-    expect(JSON.parse(result.finalText)).toEqual({ sonar: null, gh: null, openai: "model-key", extra: "1" });
+    const env = JSON.parse(result.finalText);
+    expect(env).toMatchObject({ sonar: null, gh: null, openai: "model-key", extra: "1", offline: "true" });
+    expect(env.args).toContain("--prompt-permission-mode");
+    expect(env.args).toContain("fail-on-ask");
+    expect(env.args).toContain("result-json");
   });
 });

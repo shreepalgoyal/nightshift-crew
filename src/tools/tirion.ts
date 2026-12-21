@@ -64,6 +64,18 @@ const WITHHELD_FROM_TIRION = [
 /** Exit code Tirion uses for "provider connection lost — safe to re-run". */
 export const TIRION_TRANSIENT_EXIT = 75;
 
+/**
+ * npm settings for the child. This repo may not ship Prettier or other tools, and an `npx`
+ * download turned one live fix into a 15-minute formatting detour. Offline mode makes any such
+ * download fail fast instead of pulling an unpinned version from the network.
+ */
+const TIRION_CHILD_DEFAULTS: Record<string, string> = {
+  npm_config_offline: "true",
+  npm_config_yes: "false",
+  npm_config_audit: "false",
+  npm_config_fund: "false"
+};
+
 export function tirionChildEnv(
   parent: NodeJS.ProcessEnv = process.env,
   extra?: Record<string, string>
@@ -80,7 +92,7 @@ function spawnTirion(options: TirionRunOptions): Promise<SpawnOutcome> {
       ["--prompt", options.prompt, "--format", "result-json", "--prompt-permission-mode", "fail-on-ask"],
       {
         cwd: options.cwd,
-        env: tirionChildEnv(process.env, options.env),
+        env: tirionChildEnv(process.env, { ...TIRION_CHILD_DEFAULTS, ...options.env }),
         stdio: ["ignore", "pipe", "pipe"]
       }
     );
@@ -114,6 +126,21 @@ function spawnTirion(options: TirionRunOptions): Promise<SpawnOutcome> {
 
 function textField(value: unknown): string {
   return typeof value === "string" ? value : "";
+}
+
+/**
+ * Tirion has printed `outcome` both as a plain string and as `{ "status": "failed" }`.
+ * Keep the stored value readable so reports never say "exited 1 ([object Object])".
+ */
+export function outcomeField(value: unknown, fallback: string): string {
+  if (typeof value === "string" && value.trim()) return value.trim();
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    const status = textField(record.status) || textField(record.kind);
+    if (status) return status;
+    return JSON.stringify(value).slice(0, 120);
+  }
+  return fallback;
 }
 
 /** Pull unique provider/model routes out of Tirion's result-json usage evidence. */
@@ -156,7 +183,7 @@ function parseTirionOutput(stdout: string, timedOut: boolean, exitCode: number |
 } {
   let parsed: {
     final_text?: string;
-    outcome?: string;
+    outcome?: unknown;
     session_id?: string;
     usage?: unknown;
     provider?: unknown;
@@ -182,7 +209,7 @@ function parseTirionOutput(stdout: string, timedOut: boolean, exitCode: number |
     configuredModel;
   return {
     finalText: parsed.final_text ?? "",
-    outcome: parsed.outcome ?? (timedOut ? "timed_out" : exitCode === 0 ? "completed" : "failed"),
+    outcome: outcomeField(parsed.outcome, timedOut ? "timed_out" : exitCode === 0 ? "completed" : "failed"),
     sessionId: parsed.session_id ?? "",
     usage,
     provider,
@@ -253,6 +280,8 @@ export function buildCharacterizePrompt(issue: {
     `- Tests must pass on the current, unchanged code.`,
     `- Cover the target function and its branches so the upcoming refactor is exercised by tests.`,
     `- Never modify .github/**, lockfiles, package.json, or sonar-project.properties; the crew refuses any change that touches them.`,
+    `- Do not run formatters, linters, or npx, and do not install packages. This repository may not ship those tools and downloading one is out of scope.`,
+    `- Do not create or delete temporary files outside the repository, and do not run commands that need network access.`,
     `- Do not commit, push, or open a pull request. The Night Shift crew handles git.`,
     `- Reply with a two-sentence summary of the tests you added.`
   ].join("\n");
@@ -280,6 +309,8 @@ export function buildFixPrompt(issue: {
     `- Do not refactor unrelated code, do not reformat whole files, and do not add dependencies.`,
     `- Never modify .github/**, lockfiles, package.json, or sonar-project.properties; the crew refuses any fix that touches them.`,
     `- Keep the existing tests passing; tests added before the fix must keep passing, so preserve their expected behavior.`,
+    `- Do not run formatters, linters, or npx, and do not install packages. This repository may not ship those tools and downloading one is out of scope.`,
+    `- Do not create or delete temporary files outside the repository, and do not run commands that need network access.`,
     `- Do not commit, push, or open a pull request. The Night Shift crew handles git.`,
     `- When you are done, reply with a two-sentence summary of what you changed.`
   ].join("\n");

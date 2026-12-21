@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Config } from "./config.js";
 import type { RunLogger } from "./logger.js";
 import { reportPath, type IssueResult, type NightPlan } from "./state.js";
+import { outcomeField } from "./tools/tirion.js";
 
 const OUTCOME_LABEL: Record<string, string> = {
   fixed: "PR opened",
@@ -21,54 +22,168 @@ function shortTime(iso: string): string {
   return iso.slice(11, 19);
 }
 
-function timelineLines(config: Config, date: string, limit = 14): string[] {
+interface LogEvent {
+  at: string;
+  kind: string;
+  tickAt?: string;
+  [key: string]: unknown;
+}
+
+function readLog(config: Config, date: string): LogEvent[] {
   const file = join(config.runsDir, `${date}.jsonl`);
   if (!existsSync(file)) return [];
-  const wanted = new Set([
-    "night.start",
-    "night.resume",
-    "scout.plan",
-    "issue.start",
-    "issue.resume",
-    "tirion.fix.done",
-    "verify.done",
-    "issue.published",
-    "issue.final"
-  ]);
-  const lines: string[] = [];
+  const events: LogEvent[] = [];
   for (const raw of readFileSync(file, "utf8").split("\n")) {
     if (!raw.trim()) continue;
     try {
-      const event = JSON.parse(raw) as { at: string; kind: string; [key: string]: unknown };
-      if (!wanted.has(event.kind)) continue;
-      if (event.kind === "issue.published") {
-        lines.push(`${shortTime(event.at)} issue ${String(event.issueKey)} -> ${String(event.outcome)} (gate ${String(event.gateStatus)})`);
-      } else if (event.kind === "issue.resume") {
-        lines.push(`${shortTime(event.at)} RESUME ${String(event.issueKey)} from superstep ${String(event.superstep)}`);
-      } else if (event.kind === "night.resume") {
-        lines.push(
-          `${shortTime(event.at)} RESUME skipped ${String(event.skippedFinished)} finished issue(s), continuing with ${String(event.pending)} pending`
-        );
-      } else if (event.kind === "issue.start") {
-        lines.push(`${shortTime(event.at)} issue ${String(event.issueKey)} started (${String(event.rule)})`);
-      } else if (event.kind === "scout.plan") {
-        lines.push(`${shortTime(event.at)} Scout selected ${String(event.selected)} of ${String(event.scanned)} issues`);
-      } else if (event.kind === "tirion.fix.done") {
-        lines.push(`${shortTime(event.at)} Tirion ${String(event.issueKey)} ok=${String(event.ok)} ${String(event.durationMs)}ms`);
-      } else if (event.kind === "night.start") {
-        lines.push(`${shortTime(event.at)} night shift started (model ${String(event.model)}${event.mock ? ", mock" : ""})`);
-      } else if (event.kind === "issue.final") {
-        lines.push(`${shortTime(event.at)} issue ${String(event.issueKey)} final: ${String(event.outcome)}`);
-      }
+      events.push(JSON.parse(raw) as LogEvent);
     } catch {
-      // ignore malformed line
+      // ignore a partial trailing line
     }
+  }
+  return events;
+}
+
+function field(event: LogEvent, key: string): string {
+  return String(event[key] ?? "");
+}
+
+function humanDuration(ms: number): string {
+  if (ms >= 60_000) return `${(ms / 60_000).toFixed(1)}m`;
+  if (ms >= 1_000) return `${(ms / 1_000).toFixed(1)}s`;
+  return `${ms}ms`;
+}
+
+function nightStartLine(event: LogEvent): string {
+  return `${shortTime(event.at)} night shift started (model ${field(event, "model")}${event.mock ? ", mock" : ""})`;
+}
+
+function scoutLine(event: LogEvent): string {
+  return `${shortTime(event.at)} Scout selected ${field(event, "selected")} of ${field(event, "scanned")} issues`;
+}
+
+function resumeLine(event: LogEvent): string {
+  const verb = event.restarted ? "RESUME skipped" : "tick skipped";
+  return `${shortTime(event.at)} ${verb} ${field(event, "skippedFinished")} finished issue(s), continuing with ${field(event, "pending")} pending`;
+}
+
+/** One line per meaningful step inside a single work tick. */
+function workLines(events: LogEvent[]): string[] {
+  const lines: string[] = [];
+  const published = events.some((event) => event.kind === "issue.published");
+  for (const event of events) {
+    switch (event.kind) {
+      case "issue.start":
+        lines.push(`${shortTime(event.at)} issue ${field(event, "issueKey")} started (${field(event, "rule")})`);
+        break;
+      case "issue.resume":
+        lines.push(`${shortTime(event.at)} RESUME ${field(event, "issueKey")} from superstep ${field(event, "superstep")}`);
+        break;
+      case "characterization.commit": {
+        const files = Array.isArray(event.files) ? (event.files as string[]).map((file) => `\`${file}\``).join(", ") : "";
+        if (files) lines.push(`${shortTime(event.at)} characterization tests committed: ${files}`);
+        break;
+      }
+      case "tirion.fix.done":
+        lines.push(
+          `${shortTime(event.at)} Tirion ${field(event, "issueKey")} ok=${field(event, "ok")} ${humanDuration(Number(event.durationMs ?? 0))}`
+        );
+        break;
+      case "verify.done":
+        lines.push(
+          `${shortTime(event.at)} verify ${field(event, "issueKey")}: ${event.testsOk === true ? "tests passed" : "tests failed"}, gate ${field(event, "gateStatus")}${field(event, "sonarAfter") === "clear" ? ", rule clear" : ""}`
+        );
+        break;
+      case "issue.published":
+        lines.push(
+          `${shortTime(event.at)} issue ${field(event, "issueKey")} -> ${field(event, "outcome")} (gate ${field(event, "gateStatus")})`
+        );
+        break;
+      case "issue.final":
+        if (!published) lines.push(`${shortTime(event.at)} issue ${field(event, "issueKey")} final: ${field(event, "outcome")}`);
+        break;
+    }
+  }
+  return lines;
+}
+
+/**
+ * A compact, work-only timeline: every tick that touched an issue, with idle heartbeats collapsed
+ * into one count. The raw log keeps every heartbeat for anyone who wants the full record.
+ */
+export function timelineLines(config: Config, date: string, limit = 80): string[] {
+  const events = readLog(config, date);
+  if (events.length === 0) return [];
+  const groups = new Map<string, LogEvent[]>();
+  for (const event of events) {
+    if (!event.tickAt) continue;
+    const group = groups.get(event.tickAt);
+    if (group) group.push(event);
+    else groups.set(event.tickAt, [event]);
+  }
+
+  const lines: string[] = [];
+  const seenTicks = new Set<string>();
+  let idleTicks = 0;
+  let firstStart = false;
+  let firstPlan = false;
+
+  for (const event of events) {
+    if (event.kind === "shift.start") {
+      const hours = event.hours ? ` for ${field(event, "hours")}h` : "";
+      lines.push(`${shortTime(event.at)} shift started${hours}`);
+      continue;
+    }
+    if (event.kind === "shift.stop") {
+      lines.push(`${shortTime(event.at)} shift stopped (${field(event, "reason") || "done"})`);
+      continue;
+    }
+    if (!event.tickAt) {
+      if (event.kind === "night.start" && !firstStart) {
+        firstStart = true;
+        lines.push(nightStartLine(event));
+      } else if (event.kind === "scout.plan" && !firstPlan) {
+        firstPlan = true;
+        lines.push(scoutLine(event));
+      } else if (event.kind === "night.resume") {
+        lines.push(resumeLine(event));
+      } else {
+        lines.push(...workLines([event]));
+      }
+      continue;
+    }
+    if (seenTicks.has(event.tickAt)) continue;
+    seenTicks.add(event.tickAt);
+    const group = groups.get(event.tickAt) ?? [];
+    if (!group.some((entry) => entry.kind === "issue.start")) {
+      if (group.some((entry) => entry.kind === "tick.idle")) idleTicks += 1;
+      continue;
+    }
+    const start = group.find((entry) => entry.kind === "night.start");
+    if (start && !firstStart) {
+      firstStart = true;
+      lines.push(nightStartLine(start));
+    }
+    const plan = group.find((entry) => entry.kind === "scout.plan");
+    if (plan && !firstPlan) {
+      firstPlan = true;
+      lines.push(scoutLine(plan));
+    }
+    const resume = group.find((entry) => entry.kind === "night.resume");
+    if (resume) lines.push(resumeLine(resume));
+    lines.push(...workLines(group));
+  }
+
+  if (idleTicks > 0) {
+    lines.push(`${idleTicks} idle heartbeat tick(s) with no issue due are recorded in runs/${date}.jsonl`);
   }
   return lines.slice(-limit);
 }
 
 export interface ResumeInfo {
   skippedFinished: number;
+  /** True only when the previous process died without closing its night (a real crash resume). */
+  restarted?: boolean;
 }
 
 export function renderReport(
@@ -86,13 +201,16 @@ export function renderReport(
   out += `# Night Shift Morning Report — ${plan.date} (UTC)\n\n`;
   out += `Good morning. While you were asleep the Night Shift crew worked through **${results.length} SonarQube issue${results.length === 1 ? "" : "s"}** in \`${plan.baseBranch}\`.\n\n`;
   if (resume && resume.skippedFinished > 0) {
-    out += `- Resumed from a previous run: ${resume.skippedFinished} finished issue(s) were skipped, so no work was repeated.\n\n`;
+    out += resume.restarted
+      ? `- Resumed after an interrupted run: ${resume.skippedFinished} finished issue(s) were skipped, so no work was repeated.\n\n`
+      : `- ${resume.skippedFinished} issue(s) had already finished earlier in this shift; later ticks skipped them, so no work was repeated.\n\n`;
   }
   out += `| Metric | Count |\n| --- | ---: |\n`;
   out += `| Issues scanned | ${plan.scanned} |\n`;
   out += `| Picked for tonight | ${plan.issues.length} |\n`;
   if (resume && resume.skippedFinished > 0) {
-    out += `| Finished earlier, skipped this run | ${resume.skippedFinished} |\n`;
+    const label = resume.restarted ? "Finished before the restart, skipped" : "Finished earlier in this shift, skipped";
+    out += `| ${label} | ${resume.skippedFinished} |\n`;
   }
   out += `| Fixed with a PR ready | ${fixed.length} |\n`;
   out += `| Needs your attention | ${needsAttention.length} |\n`;
@@ -105,6 +223,10 @@ export function renderReport(
       out += `- [x] \`${result.issueKey}\` — ${result.rule} in \`${result.file}\`\n`;
       out += `  - Tests: passed · SonarQube quality gate: **${result.gateStatus}**\n`;
       out += `  - Reviewer: ${result.review || "approved"}\n`;
+      if (result.tirion && !result.tirion.ok) {
+        const why = outcomeField(result.tirion.outcome, "failed");
+        out += `  - Tirion exited ${result.tirion.exitCode} (${why}); the diff was still tested, gated and reviewed.\n`;
+      }
       if (result.characterization?.files?.length) {
         out += `  - Characterization tests (first commit): ${result.characterization.files.map((file) => `\`${file}\``).join(", ")}\n`;
       }
@@ -118,9 +240,10 @@ export function renderReport(
     out += `## Needs your attention\n\n`;
     for (const result of needsAttention) {
       const label = OUTCOME_LABEL[result.outcome] ?? result.outcome;
+      const why = result.tirion ? outcomeField(result.tirion.outcome, "failed") : "failed";
       out += `- [ ] \`${result.issueKey}\` — ${result.rule} in \`${result.file}\`\n`;
       out += `  - **${label}** · gate ${result.gateStatus} · tests ${result.testsOk ? "passed" : "failed"}\n`;
-      out += `  - ${result.note || "No detail recorded."}\n`;
+      out += `  - ${(result.note || "No detail recorded.").replace(/\(\[object Object\]\)/g, `(${why})`)}\n`;
       if (result.branch) out += `  - Branch left for you: \`${result.branch}\`\n`;
     }
     out += line();

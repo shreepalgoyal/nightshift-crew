@@ -12,6 +12,31 @@ Built for the **[Night Shift hackathon](https://www.wemakedevs.org/hackathons/ni
 
 ---
 
+## The overnight run — 21 December 2026
+
+**00:32:35 → 07:02:35 IST, 6.500 hours unattended, process exited on its own** (`shift.stop`, `reason: "duration"`, 0 errors). The raw log has 858 events in [`runs/2026-12-21.jsonl`](./runs/2026-12-21.jsonl): 12 work ticks and 332 idle heartbeats. The unedited evidence bundle — raw log, plan, results, checkpoints, schedule and the report generated that night — is in [`runs/2026-12-21/`](./runs/2026-12-21/README.md).
+
+| Result on the fork `shreepalgoyal/tgen` | Count |
+| --- | ---: |
+| Issues attempted | 12 |
+| Pull requests opened ([#3](https://github.com/shreepalgoyal/tgen/pull/3)–[#10](https://github.com/shreepalgoyal/tgen/pull/10)) | 8 |
+| Marked ready after Reviewer approve + tests + coverage guard + PR gate `OK` + `sonar_after` clear | 6 (#3, #4, #6, #7, #8, #9) |
+| Draft PRs left open after Reviewer refusals | 2 (#5, #10) |
+| Runs without a PR (`tirion-failed` ×2, `uncharacterized` ×2) | 4 |
+| Merged | 0 |
+
+**The best demo is PR #10.** SonarQube's gate passed and the `S107` rule was gone, but the Reviewer refused the fix: *"arguments[7] hack games the rule; refactor to an options object instead of hiding the 8th parameter."* The scanner was satisfied; the reviewer was not. That is the proof the crew is not a gate-chaser.
+
+**PR #5 is an honest bug story, not a hidden failure.** The Reviewer said it saw only characterization tests. It was right about its input: the review tool cut the combined diff at 12,000 characters with tests first, and the 15.8 KB test diff filled the budget, so the 15.5 KB fix never reached the model. The fix branch has both commits and passes tests and gate. The review input now puts the fix first under a 32,000-character budget and lists changed files at the top (`composeReviewDiff`); re-rendered against the real commits, PR #5's input is 31,489 characters and contains both diffs. Every other approval did see the production hunks; the full 12-call audit is in [`runs/2026-12-21/README.md`](./runs/2026-12-21/README.md).
+
+**Two of the four no-PR runs were the same self-inflicted detour.** `sea` and `seq` both found no local Prettier and ran `npx prettier`, which downloaded an unpinned version from the network; `seq` spent 15 minutes on formatting and was cancelled when a temp-file cleanup was refused — after it had already written the fix. Tirion is now told not to run formatters, linters or `npx` and runs with `npm_config_offline=true`; a committed diff is verified even when Tirion exits non-zero. `seg` and `seE` were blocked by the coverage guard because tests did not exercise the changed lines.
+
+**Defects the live run exposed in the crew itself** are fixed in the commits after the run: normal within-shift tick skips were labelled "Resumed from a previous run"; a stored Tirion outcome rendered as `([object Object])`; the report timeline showed only the last 14 lines instead of the 12 work ticks; failed slots were never refilled (`NIGHTSHIFT_MAX_ATTEMPTS` backfill now). The original `MORNING_REPORT.md` is kept unedited; [`MORNING_REPORT.regenerated.md`](./runs/2026-12-21/MORNING_REPORT.regenerated.md) is the same data through the fixed renderer.
+
+**Disclosures.** The Mac ran on battery for part of the night, and the GitHub and OpenRouter dashboards were checked read-only during the run. Neither touched the agents, their inputs or their state, and nothing under `runs/` or `.omega/` from that night was edited. The shift was not killed or restarted; the pull-the-plug test is a separate short run — see [`docs/PLUG_TEST.md`](./docs/PLUG_TEST.md).
+
+---
+
 ## Who this is for (and evidence the backlog is real)
 
 The user is a maintainer of a small public repository who has a SonarQube backlog and no nights to spend on it. That is not a hypothetical: maintainers describe this exact backlog in public, and the pattern is always the same — new-code gates keep `main` clean-ish while the existing backlog never gets touched.
@@ -125,7 +150,7 @@ The second run logs `issue.resume` with the superstep and `next: ["verify"]`, fi
 npm install
 cp .env.example .env      # fill in for live runs; the demo needs nothing
 npm run demo              # offline mock night → ./.demo (no model, git, GitHub or SonarQube calls)
-npm test                  # 156 unit/integration tests, includes the real kill-and-resume test
+npm test                  # 173 unit/integration tests, includes the real kill-and-resume test
 npm run test:coverage     # also writes coverage/lcov.info for SonarQube
 ```
 
@@ -196,7 +221,7 @@ The worker clone commits only code fixes: `runs/`, `.omega/`, `.demo/`, `MORNING
 ### Safety rails (it is safe to leave alone)
 
 - **Security issues are never auto-fixed.** Vulnerabilities, hotspots, and rule messages mentioning secrets, credentials, injection, auth, crypto or similar are filtered out by `isSafeToFix` and left for a human.
-- **Reviewer is fail-closed.** Only a reply whose first word is `APPROVE` counts (minor markdown decoration tolerated). Empty, ambiguous, errored or timed-out reviews reject the diff; the branch stays for you and no PR is opened.
+- **Reviewer is fail-closed, and gets the fix before the tests.** Only a reply whose first word is `APPROVE` counts (minor markdown decoration tolerated). Empty, ambiguous, errored or timed-out reviews reject the diff; the branch stays for you and no PR is opened. The review prompt puts the pending fix diff first under a 32,000-character budget, then the committed characterization tests, with the changed-file list at the top (`composeReviewDiff`), so a large test file can never hide the production change.
 - **Nothing ships on a red gate.** `verify_issue` runs tests first; if they fail, the gate is not even polled. In the default `pullRequest` mode it opens a **draft** PR, waits for the quality gate of that PR's analysis, and re-queries the fixed rule (`sonar_after`); the PR is marked ready only when the gate is `OK` and the rule is no longer reported. A failed draft PR is left open for a human and never marked ready.
 - **A fork can never open PRs against its upstream parent.** Every `gh pr list/create/ready/edit` call passes `--repo` with the configured `GITHUB_REPO`, and live PR commands refuse to run when `GITHUB_REPO` is empty. In a fork, set `GITHUB_REPO` (and the `origin` remote) to your fork, e.g. `shreepalgoyal/tgen`, not the upstream owner/name.
 - **The coverage guard blocks dead tests, not every untested line.** After tests pass, the coverage guard intersects the branch diff with `coverage/lcov.info` and refuses (`uncharacterized`, with the offending `file:line` in the run log) any changed executable line that is instrumented with **zero hits**; a missing coverage report fails closed, while deletion-only or comment-only changes are not blocked. Lines that never appear in lcov at all are treated as non-executable and pass the deterministic guard, so SonarQube's new-code coverage condition (≥80%) is the backstop for those.
@@ -204,7 +229,8 @@ The worker clone commits only code fixes: `runs/`, `.omega/`, `.demo/`, `MORNING
 - **Two commits, tests first, for refactoring rules.** Before fixing `S3776` or `S3358`, Tirion adds characterization tests that must pass on the unchanged code; the crew commits them alone as `test: characterize <issue> before the fix` (refusing any non-test file), then commits the fix as `fix(sonar): <issue>`. The branch is pushed only after the fix commit exists, the Reviewer sees both the test diff and the pending fix, and the PR body and morning report list the characterization test files. A failed or empty characterization attempt is logged and leaves no files behind; the coverage guard still decides whether the fix is publishable. Mock mode simulates the test commit.
 - **Scout mixes the night's rules.** Safe issues from cognitive-complexity (`S3776`) and nested-ternary (`S3358`) rules are picked first because they are exactly what characterization tests protect; other rules fill the middle and rename-only `S7726` findings go last. No rule may take more than `floor(maxIssues / 3)` of a night (4 of 12), so the log is not a pile of renames.
 - **Tirion never sees crew secrets.** The child process environment strips `SONAR_TOKEN`, `GITHUB_TOKEN`, `GH_TOKEN`, chat webhooks, while keeping the model provider key it needs.
-- **No stuck runs.** Tirion exit code 75 (provider connection lost) is retried (`TIRION_RETRIES`, default 2); failed steps return shaped results rather than crashing the workflow; the Reviewer's agent errors fall back to a rejection.
+- **No stuck runs and no silent detours.** Tirion runs with `--prompt-permission-mode fail-on-ask`, `npm_config_offline=true`, and instructions not to run formatters, linters, `npx`, or network commands; exit code 75 (provider connection lost) is retried (`TIRION_RETRIES`, default 2); failed steps return shaped results rather than crashing the workflow; the Reviewer's agent errors fall back to a rejection. A Tirion run that exits non-zero after writing a diff is still verified, because tests, the coverage guard, the gate and the Reviewer decide what ships.
+- **Failed slots get backfilled, with a cap.** When an issue fails or is refused, later ticks pull a fresh safe issue from the Scout list into the freed slot while the plan is under `NIGHTSHIFT_MAX_ATTEMPTS` (default 2× `NIGHTSHIFT_MAX_ISSUES`); rule caps count only issues still waiting, so one bad rule cannot eat the night or loop forever.
 - **One crew at a time.** A PID-aware lock prevents two shifts from racing on the same working copy, and reclaims locks left by dead processes.
 
 ---
@@ -250,7 +276,7 @@ All settings are environment variables documented in [`.env.example`](./.env.exa
 | `GITHUB_REPO` | `GITHUB_REPOSITORY` | `owner/name` the crew pushes branches and PRs to |
 | `NIGHTSHIFT_TEST_COMMAND` | `npm run test:coverage --silent` | Verifier test command on each fix branch (must write the lcov report) |
 | `NIGHTSHIFT_COVERAGE_GUARD` / `NIGHTSHIFT_LCOV_PATH` | `true` / `coverage/lcov.info` | Refuse a fix whose changed lines are not exercised by tests |
-| `NIGHTSHIFT_MAX_ISSUES` / `NIGHTSHIFT_MAX_PRS` | `8` / `3` | Nightly budget caps |
+| `NIGHTSHIFT_MAX_ISSUES` / `NIGHTSHIFT_MAX_ATTEMPTS` / `NIGHTSHIFT_MAX_PRS` | `8` / `16` (2×maxIssues) / `3` | Active slots per night, total attempts including backfilled failures, PR cap |
 | `NIGHTSHIFT_ISSUES_PER_RUN` / `NIGHTSHIFT_ISSUE_SPACING_MS` | `0` / `0` | Pacing: issues per tick (0 = all) and delay between issues |
 | `NIGHTSHIFT_INTERVAL_MS` / `NIGHTSHIFT_POLL_MS` | `900000` / `60000` | Shift tick interval and wake-up poll |
 | `NIGHTSHIFT_GATE_TIMEOUT_MS` / `NIGHTSHIFT_GATE_INTERVAL_MS` | `600000` / `20000` | Quality-gate polling budget |
@@ -264,7 +290,7 @@ The `--mock` flag forces the offline mode (echo model, no git/network calls) reg
 
 ```bash
 npm run typecheck        # strict TypeScript, no errors
-npm run test:coverage    # 156 tests across 16 files; ~91.8% statements, ~93.4% lines
+npm run test:coverage    # 173 tests across 16 files; ~92.7% statements, ~94.3% lines
 ```
 
 The suite covers config validation (including region → host mapping and gate mode), the issue safety filter, SonarQube API parsing for both `branch` and `pullRequest` gate targets, `sonar_after` re-queries, draft-PR creation and mark-ready, Tirion process handling (parsing, timeout, retries, secret filtering), the live two-commit characterization flow against a real temporary repository and a fake Tirion binary (test commit first, resume reuse, non-test/empty/failed/failing-test/commit-failure rejections, reviewer diff), git operations against a real temporary repository with a bare remote (pathspec exclusions, protected paths, idempotent commits and pushes, PR reuse via a fake `gh`), the nightly pacing and resume ledger, the live coverage guard (missing report, unreadable diff, uncovered changed lines, and the disabled path), schedule/tick/shift durability, report rendering and notifications, CLI commands, and the end-to-end **SIGKILL → restart → resume** scenario.
@@ -287,14 +313,14 @@ Neither project edited the **Sonar way** quality gate or the new-code definition
 ## Real run log
 
 <!-- LIVE_RESULTS_START -->
-**Evidence as of 20 Dec 2026 (before the overnight run):**
+**Evidence as of 21 Dec 2026 (after the overnight run):**
 
 - **Crew repo (`2eb0e1e`, `main`)** — CI run [`50664902007`](https://github.com/shreepalgoyal/nightshift-crew/actions/runs/50664902007) passed. SonarQube gate **OK**, **0 open issues**, new-code coverage 86.2%. 156 tests pass across 16 files; local coverage 91.8% statements / 93.4% lines. The six findings from the first `main` analysis were fixed in manual headless Tirion sessions recorded in `runs/manual-tirion-2026-12-20.json` (commits `fe810ff`, `0c991e1`); the autonomous crew intentionally refuses security issues, so those fixes were invoked manually.
 - **Target fork (`679cb9f`, `master`)** — CI run [`50663011135`](https://github.com/shreepalgoyal/tgen/actions/runs/50663011135) passed. SonarQube gate **OK**, **212 open code smells** in `src/` (all 212 accepted by `isSafeToFix`; 190 on lines covered locally by `coverage/lcov.info`), coverage 81.3%, overall branch name in SonarQube is `master`.
 - **Live validation, issue 9 (`AaKUp_PWnoqXZKuEVsfX`, S7740, `src/tgen-generator.js:3`)** — one-commit fix, [`shreepalgoyal/tgen#1`](https://github.com/shreepalgoyal/tgen/pull/1) marked ready: PR gate **OK**, `sonar_after` clear (S7740 no longer reported), PR CI run [`50663858060`](https://github.com/shreepalgoyal/tgen/actions/runs/50663858060) passed. Nothing merged.
 - **Live validation, issue 10 (`AaKUp_PWnoqXZKuEVsfj`, S3776, `src/tgen-generator.js:1343`)** — two-commit characterization flow, [`shreepalgoyal/tgen#2`](https://github.com/shreepalgoyal/tgen/pull/2) marked ready: first commit `2c89205 test: characterize AaKUp_PWnoqXZKuEVsfj before the fix` (7 tests in `test/test.js`, passing on unchanged code), second commit `d252b97 fix(sonar): AaKUp_PWnoqXZKuEVsfj` (extracts `applyItemDefaults`). PR gate **OK** (new-code coverage 100.0%), PR open issues **0** (S3776 gone from the PR), PR CI run [`50665123424`](https://github.com/shreepalgoyal/tgen/actions/runs/50665123424) passed. Mutation check on the fixed branch: skipping the `shape` default in `applyItemDefaults` turned the new characterization test red (`fills missing effect defaults while keeping supplied values`), so the tests are not decorative; the coverage guard reported every changed executable line covered. Nothing merged.
-- **Overnight unattended shift — started `2026-12-21 00:32:35 IST` (`2026-12-20T19:02:35.594Z`), scheduled to stop `2026-12-21 07:02:35 IST` (`2026-12-21T01:32:35.593Z`).** Logical night `2026-12-21`, live log [`runs/2026-12-21.jsonl`](./runs/2026-12-21.jsonl), target fork `shreepalgoyal/tgen` on `master`. Command: `caffeinate -dimsu nohup npx tsx src/cli.ts shift --date 2026-12-21 --hours 6.5 --json > runs/shift.out 2>&1 &`. Pre-flight: AC power connected, lid open, `caffeinate` active, GitHub/Sonar/OpenRouter reachable, OpenRouter key limit $5 ($4.97 remaining), fork clean on `master`, fresh plan of 12 issues with zero validation leaks and four validation keys excluded via `NIGHTSHIFT_EXCLUDE_ISSUE_KEYS`. The shift is in progress; the completed shift evidence, morning report and PR list are added after it stops. See [`docs/OVERNIGHT_RUN.md`](./docs/OVERNIGHT_RUN.md).
-- The ≥6-hour unattended run and its pull-the-plug resume test are added below after they happen.
+- **Overnight unattended shift — completed `2026-12-21 00:32:35 → 07:02:35 IST` (`2026-12-20T19:02:35.594Z` → `2026-12-21T01:32:35.598Z`), 6.500 h, exited on its own (`reason: "duration"`, 0 errors).** Logical night `2026-12-21`, raw log [`runs/2026-12-21.jsonl`](./runs/2026-12-21.jsonl), target fork `shreepalgoyal/tgen` on `master`. Command: `caffeinate -dimsu nohup npx tsx src/cli.ts shift --date 2026-12-21 --hours 6.5 --json > runs/shift.out 2>&1 &`. Result: 12 issues attempted, 8 PRs opened (#3–#10), 6 marked ready after PR gate `OK` + `sonar_after` clear + Reviewer approval, 2 drafts refused by the Reviewer (#5, #10), 4 runs without a PR, nothing merged. OpenRouter spend for the night: **~$0.056** ($0.089320 total after vs $0.033279 before). Evidence bundle, hashes and the 12-call review-input audit: [`runs/2026-12-21/README.md`](./runs/2026-12-21/README.md). Original report: [`runs/2026-12-21/MORNING_REPORT.md`](./runs/2026-12-21/MORNING_REPORT.md); same data through the fixed renderer: [`runs/2026-12-21/MORNING_REPORT.regenerated.md`](./runs/2026-12-21/MORNING_REPORT.regenerated.md). See [`docs/OVERNIGHT_RUN.md`](./docs/OVERNIGHT_RUN.md).
+- **Pull-the-plug test** — deterministic offline script and live 2-issue variant in [`docs/PLUG_TEST.md`](./docs/PLUG_TEST.md); the automated SIGKILL → restart → resume test runs in `npm test` (`src/plug.test.ts`). It is a separate run and does not replace or alter the 6.5-hour log.
 <!-- LIVE_RESULTS_END -->
 
 ---
@@ -303,9 +329,9 @@ Neither project edited the **Sonar way** quality gate or the new-code definition
 
 Per the hackathon rules, here is every AI tool used to build this project and how:
 
-- **Tirion (Sonar)** — the primary coding agent. Manual headless Tirion sessions fixed the six findings reported on this repo's first `main` analysis (commits `fe810ff` and `0c991e1`; session logs in `runs/manual-tirion-2026-12-20.json` and `runs/manual-tirion-2026-12-20-followup.json`). _Autonomous fixes made by the crew during the overnight run are added here with their commits and run log._
+- **Tirion (Sonar)** — the primary coding agent. Manual headless Tirion sessions fixed the six findings reported on this repo's first `main` analysis (commits `fe810ff` and `0c991e1`; session logs in `runs/manual-tirion-2026-12-20.json` and `runs/manual-tirion-2026-12-20-followup.json`). Every code fix in the overnight run's eight pull requests (#3–#10 on `shreepalgoyal/tgen`) was written by Tirion in headless sessions launched by the crew; session ids, durations and summaries are in [`runs/2026-12-21/results/`](./runs/2026-12-21/results/), and nothing was hand-edited afterwards.
 - **Omega (Future AGI)** — the agent runtime the crew's nightly work runs on.
-- **OpenCode (with DeepSeek V4 Flash)** — used during the hackathon as a scaffolding and documentation assistant to draft the initial project skeleton, tests and this README before Tirion took over building on the repository.
+- **OpenCode (with DeepSeek V4 Flash)** — used during the hackathon as a scaffolding and documentation assistant to draft the initial project skeleton, tests and this README, and to make the post-run crew fixes (review input budget, slot backfill, report wording, offline npm guard, tests) after the overnight log was recorded. It did not write any fix in the target repository.
 - **SonarQube Cloud** — static analysis and the quality gate on `main` and every fix branch.
 
 No employer code, data or secrets were used. Every live run log is produced by the crew described above.

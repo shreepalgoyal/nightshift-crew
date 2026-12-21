@@ -146,6 +146,58 @@ export function buildReviewer(config: Config) {
   });
 }
 
+/** Maximum characters of diff handed to the Reviewer; enough for a normal refactor plus tests. */
+export const REVIEW_DIFF_BUDGET = 32_000;
+
+export interface ComposedReviewDiff {
+  text: string;
+  files: string[];
+  pendingChars: number;
+  committedChars: number;
+  truncated: boolean;
+}
+
+function diffFileNames(diff: string): string[] {
+  const names: string[] = [];
+  for (const match of diff.matchAll(/^diff --git a\/\S+ b\/(\S+)$/gm)) names.push(match[1]!);
+  return names;
+}
+
+function truncateDiff(body: string, room: number): string {
+  if (room <= 0) return "… [diff omitted to keep the review input bounded]";
+  return `${body.slice(0, room)}\n… [diff truncated: ${body.length - room} characters omitted]`;
+}
+
+/**
+ * Build the diff text the Reviewer reads. The pending fix comes first and gets the budget before
+ * the committed characterization tests, so a large test file can never push the actual fix out
+ * of view (this is what made the Reviewer reject a correct refactor in the first live night).
+ */
+export function composeReviewDiff(input: { pending: string; committed: string; budget?: number }): ComposedReviewDiff {
+  const budget = Math.max(200, input.budget ?? REVIEW_DIFF_BUDGET);
+  const pending = input.pending.trim();
+  const committed = input.committed.trim();
+  const files = [...new Set([...diffFileNames(pending), ...diffFileNames(committed)])];
+  const truncated = pending.length + committed.length > budget;
+
+  const pendingRoom = Math.min(pending.length, budget);
+  const pendingBody = pending.length > pendingRoom ? truncateDiff(pending, pendingRoom) : pending;
+  const committedRoom = Math.max(0, budget - pendingBody.length);
+  const committedBody =
+    committed.length > committedRoom ? truncateDiff(committed, committedRoom) : committed;
+
+  const sections: string[] = [`Files changed (fix + tests): ${files.length > 0 ? files.join(", ") : "(none detected)"}`];
+  sections.push(`Pending fix diff:\n${pendingBody || "(no pending diff)"}`);
+  if (committed) sections.push(`Committed characterization tests (first commit):\n${committedBody}`);
+  return {
+    text: sections.join("\n\n"),
+    files,
+    pendingChars: pending.length,
+    committedChars: committed.length,
+    truncated
+  };
+}
+
 export interface ParsedReview {
   verdict: "approve" | "reject";
   text: string;
@@ -567,14 +619,18 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           ["diff", "--no-color", `${config.github.defaultBranch}...HEAD`],
           { cwd: config.repoRoot, timeoutMs: 30_000 }
         );
-        const sections: string[] = [];
-        if (committed.stdout.trim()) {
-          sections.push(`Committed characterization tests (first commit):\n${committed.stdout.trim()}`);
-        }
-        if (pending.stdout.trim()) {
-          sections.push(`Pending fix diff:\n${pending.stdout.trim()}`);
-        }
-        return { diff: sections.join("\n\n").slice(0, 12_000) || "(no pending diff)" };
+        const composed = composeReviewDiff({
+          pending: pending.stdout,
+          committed: committed.stdout
+        });
+        logger.event("reviewer.diff", {
+          files: composed.files,
+          pendingChars: composed.pendingChars,
+          committedChars: composed.committedChars,
+          sentChars: composed.text.length,
+          truncated: composed.truncated
+        });
+        return { diff: composed.text };
       } catch (error) {
         return { diff: `(diff unavailable: ${String(error)})` };
       }
@@ -634,7 +690,10 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
     }) => {
       logger.event("verify.start", { issueKey, branch, gateMode: config.sonar.gateMode });
       const isFalse = (value: unknown): boolean => value === false || value === "false";
-      if (isFalse(committed) || isFalse(fixOk)) {
+      // A committed diff is what gets verified. Tirion exiting non-zero after writing the fix
+      // (for example because a cleanup command was denied) should not throw the diff away:
+      // tests, the coverage guard, the gate and the Reviewer still decide whether it ships.
+      if (isFalse(committed)) {
         const result = {
           passed: false,
           testsOk: false,
@@ -645,7 +704,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           deniedPaths: [] as string[],
           output: "no approved fix commit to verify"
         };
-        logger.event("verify.skipped", { issueKey, reason: "no fix commit" });
+        logger.event("verify.skipped", { issueKey, reason: "no fix commit", fixOk });
         logger.event("verify.done", { issueKey, ...result });
         return result;
       }
@@ -922,7 +981,7 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
       ];
       const characterizationFiles = [...new Set((input.characterizationFiles ?? []).map(String).filter(Boolean))];
 
-      if (!input.fixOk) {
+      if (!input.fixOk && !input.committed) {
         outcome = "tirion-failed";
         note = `Tirion exited ${input.fixExitCode} (${input.fixOutcome}). Branch ${input.branch || "(none)"} left for review.`;
       } else if (deniedPaths.length > 0) {
@@ -997,6 +1056,10 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
             note = `Could not open a PR: ${pr.output.slice(-300)}`;
           }
         }
+      }
+
+      if (!input.fixOk && input.committed && (outcome === "fixed" || outcome === "error")) {
+        note += ` Tirion exited ${input.fixExitCode} (${input.fixOutcome}) after writing the diff; tests, the gate and the Reviewer checked the change anyway.`;
       }
 
       const result: IssueResult = {
@@ -1079,8 +1142,10 @@ export function buildIssueWorkflow(deps: IssueWorkflowDeps): {
           "Review one autonomous fix.\n" +
           "Issue {{input.key}} ({{input.rule}}): {{input.message}}\n" +
           "File: {{input.file}}\n" +
-          "Diff (any committed characterization tests first, then the pending fix):\n{{nodes.diff.content.diff}}\n\n" +
+          "Diff (fix diff first, then the committed characterization tests):\n{{nodes.diff.content.diff}}\n\n" +
           "Reject if the fix weakens or deletes characterization tests or changes behavior for a code smell. " +
+          "If the diff was truncated, judge the production hunks that are shown and mention the truncation; " +
+          "never reject only because a large test section was cut off. " +
           "Reply with one line: APPROVE or REJECT: <short reason>.",
         retry: { maxAttempts: 2, backoffMs: 2_000 },
         // Fail closed: a Reviewer that cannot answer must never approve a diff.

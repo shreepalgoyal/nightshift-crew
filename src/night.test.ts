@@ -1,8 +1,9 @@
-import { existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ruleCap, runNight, selectIssues } from "./night.js";
-import { planPath, readJson, type NightPlan } from "./state.js";
+import { createRunLogger } from "./logger.js";
+import { planNight, previousRunInterrupted, ruleCap, runNight, selectIssues } from "./night.js";
+import { planPath, readJson, writeJsonAtomic, type NightPlan } from "./state.js";
 import { mockConfig, tempDir } from "./test-utils.js";
 import type { NightIssue } from "./tools/sonar.js";
 
@@ -123,15 +124,95 @@ describe("runNight resume", () => {
       date: DATE,
       skippedFinished: 1,
       pending: 2,
-      budget: 1
+      budget: 1,
+      restarted: false
     });
     expect((resumeEvents[0]!.skippedFinishedKeys as string[]).length).toBe(1);
 
     const report = readFileSync(join(root, "MORNING_REPORT.md"), "utf8");
-    expect(report).toContain("| Finished earlier, skipped this run | 1 |");
+    expect(report).toContain("| Finished earlier in this shift, skipped | 1 |");
     expect(report).toContain(
-      "Resumed from a previous run: 1 finished issue(s) were skipped, so no work was repeated."
+      "1 issue(s) had already finished earlier in this shift; later ticks skipped them, so no work was repeated."
     );
+    expect(report).toContain("tick skipped 1 finished issue(s), continuing with 2 pending");
+    expect(report).not.toContain("RESUME skipped");
+  });
+
+  it("only calls it a resume when the previous process left its night unfinished", async () => {
+    const root = tempDir();
+    const config = mockConfig(root, { issuesPerRun: 1 });
+    await runNight(config, DATE, T0);
+    // A kill after night.start leaves that start without a matching night.finished.
+    appendFileSync(
+      join(root, "runs", `${DATE}.jsonl`),
+      `${JSON.stringify({ at: new Date().toISOString(), kind: "night.start", date: DATE })}\n`
+    );
+    expect(previousRunInterrupted(config, DATE)).toBe(true);
+
+    await runNight(config, DATE, new Date(T0.getTime() + 120_000));
+    const resumeEvents = logEvents(root).filter((event) => event.kind === "night.resume");
+    expect(resumeEvents).toHaveLength(1);
+    expect(resumeEvents[0]).toMatchObject({ restarted: true, skippedFinished: 1 });
+    const report = readFileSync(join(root, "MORNING_REPORT.md"), "utf8");
+    expect(report).toContain("Resumed after an interrupted run: 1 finished issue(s) were skipped, so no work was repeated.");
     expect(report).toContain("RESUME skipped 1 finished issue(s), continuing with 2 pending");
+  });
+});
+
+describe("plan backfill", () => {
+  it("refills a failed slot and stops at maxAttempts", async () => {
+    const root = tempDir();
+    const config = mockConfig(root, { maxIssues: 2, maxAttempts: 3 });
+    const logger = createRunLogger(config.runsDir, DATE);
+    const seeded: NightPlan = {
+      date: DATE,
+      createdAt: "2026-12-19T00:00:00.000Z",
+      baseBranch: "main",
+      scanned: 3,
+      issues: [
+        { ...synthIssue("mock-issue-1", "typescript:S3776"), status: "failed", attempts: 1 },
+        { ...synthIssue("mock-issue-2", "typescript:S3358"), status: "done", attempts: 1 }
+      ]
+    };
+    writeJsonAtomic(planPath(config, DATE), seeded);
+
+    const refreshed = await planNight(config, logger, DATE);
+    expect(refreshed.issues.map((issue) => issue.key)).toEqual([
+      "mock-issue-1",
+      "mock-issue-2",
+      "mock-issue-3"
+    ]);
+    expect(refreshed.issues[2]).toMatchObject({ status: "pending", attempts: 0 });
+
+    // Both active slots are now full again: no further scan is needed.
+    const settled = await planNight(config, logger, DATE);
+    expect(settled.issues).toHaveLength(3);
+    const refreshes = logEvents(root).filter((event) => event.kind === "scout.refresh");
+    expect(refreshes[0]).toMatchObject({ added: 1, planned: 3 });
+    expect(refreshes[1]).toMatchObject({ added: 0, full: true });
+  });
+
+  it("will not backfill past maxAttempts even when slots are empty", async () => {
+    const root = tempDir();
+    const config = mockConfig(root, { maxIssues: 2, maxAttempts: 2 });
+    const logger = createRunLogger(config.runsDir, DATE);
+    const seeded: NightPlan = {
+      date: DATE,
+      createdAt: "2026-12-19T00:00:00.000Z",
+      baseBranch: "main",
+      scanned: 3,
+      issues: [
+        { ...synthIssue("mock-issue-1", "typescript:S3776"), status: "failed", attempts: 1 },
+        { ...synthIssue("mock-issue-2", "typescript:S3358"), status: "failed", attempts: 1 }
+      ]
+    };
+    writeJsonAtomic(planPath(config, DATE), seeded);
+    const refreshed = await planNight(config, logger, DATE);
+    expect(refreshed.issues).toHaveLength(2);
+    expect(logEvents(root).find((event) => event.kind === "scout.refresh")).toMatchObject({
+      added: 0,
+      full: true,
+      attemptsLeft: 0
+    });
   });
 });

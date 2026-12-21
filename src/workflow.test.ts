@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mockConfig, tempDir } from "./test-utils.js";
-import { buildIssueWorkflow, buildReviewer, createRuntime, instrumentProvider, parseReview, runIssue } from "./workflow.js";
+import { buildIssueWorkflow, buildReviewer, composeReviewDiff, createRuntime, instrumentProvider, parseReview, runIssue } from "./workflow.js";
 import { createRunLogger } from "./logger.js";
 import { checkpointPath, loadIssueResult, type IssueResult } from "./state.js";
 import type { IssueResult as Result } from "./state.js";
@@ -74,6 +74,39 @@ function publishInput(overrides: Record<string, unknown> = {}) {
 }
 
 type ToolExec = (input: unknown) => Promise<Record<string, unknown>>;
+
+describe("composeReviewDiff", () => {
+  const fix = "diff --git a/src/shapes/pyramid.js b/src/shapes/pyramid.js\n+const dynamicopacity = arguments[7];";
+  const tests = `diff --git a/test/fractal.js b/test/fractal.js\n${"+ test line\n".repeat(400)}`;
+
+  it("always shows the pending fix even when characterization tests are much larger", () => {
+    const composed = composeReviewDiff({ pending: fix, committed: tests, budget: 1_000 });
+    expect(composed.text.indexOf("Pending fix diff")).toBeLessThan(
+      composed.text.indexOf("Committed characterization tests")
+    );
+    expect(composed.text).toContain("src/shapes/pyramid.js");
+    expect(composed.text).toContain("const dynamicopacity");
+    expect(composed.truncated).toBe(true);
+    expect(composed.files).toEqual(["src/shapes/pyramid.js", "test/fractal.js"]);
+    expect(composed.text).toContain("characters omitted");
+  });
+
+  it("includes both diffs untouched when they fit in the budget", () => {
+    const composed = composeReviewDiff({ pending: fix, committed: tests, budget: 50_000 });
+    expect(composed.truncated).toBe(false);
+    expect(composed.text).toContain("Committed characterization tests");
+    expect(composed.text).not.toContain("truncated");
+  });
+
+  it("handles an empty fix diff and an empty committed diff", () => {
+    const onlyTests = composeReviewDiff({ pending: "", committed: tests, budget: 10_000 });
+    expect(onlyTests.text).toContain("(no pending diff)");
+    expect(onlyTests.files).toEqual(["test/fractal.js"]);
+    const nothing = composeReviewDiff({ pending: "", committed: "" });
+    expect(nothing.files).toEqual([]);
+    expect(nothing.truncated).toBe(false);
+  });
+});
 
 describe("buildReviewer and runtime", () => {
   it("uses the dedicated reviewer model and no tools", () => {
@@ -149,7 +182,7 @@ describe("per-issue workflow tools", () => {
     ).toMatchObject({ passed: false, gateStatus: "NOT_RUN", sonarAfter: "skipped", prNumber: null });
     expect(
       await verifyTool!({ issueKey: "AY-1", branch: "nightshift/ay-1", committed: "true", fixOk: "false" })
-    ).toMatchObject({ passed: false, gateStatus: "NOT_RUN" });
+    ).toMatchObject({ passed: true, gateStatus: "OK" });
   });
 
   it("maps every publish outcome deterministically", async () => {
@@ -159,13 +192,14 @@ describe("per-issue workflow tools", () => {
     const publish = tools[6]!.execute as unknown as ToolExec;
 
     const cases: Array<[Record<string, unknown>, string]> = [
-      [{ fixOk: false, fixExitCode: 1, fixOutcome: "failed" }, "tirion-failed"],
+      [{ fixOk: false, fixExitCode: 1, fixOutcome: "failed", committed: false }, "tirion-failed"],
       [{ committed: false, deniedPaths: [".github/workflows/ci.yml"], commitDeniedPaths: [".github/workflows/ci.yml"] }, "path-refused"],
       [{ committed: false }, "no-change"],
       [{ review: "REJECT: unrelated refactor" }, "review-rejected"],
       [{ testsOk: false, passed: false }, "tests-failed"],
       [{ passed: false, gateStatus: "NOT_RUN" }, "uncharacterized"],
       [{ passed: false, gateStatus: "ERROR" }, "gate-failed"],
+      [{ fixOk: false, committed: true, fixExitCode: 1, fixOutcome: "cancelled" }, "fixed"],
       [{}, "fixed"]
     ];
     for (const [index, [overrides, expected]] of cases.entries()) {
@@ -174,6 +208,9 @@ describe("per-issue workflow tools", () => {
       if (expected === "fixed") expect(result.prUrl).toContain("/pull/");
       else expect(result.prUrl).toBeNull();
       if (expected === "path-refused") expect(result.note).toContain("Refused unsafe fix");
+      if (overrides.fixOk === false && overrides.committed === true) {
+        expect(result.note).toContain("checked the change anyway");
+      }
     }
   });
 

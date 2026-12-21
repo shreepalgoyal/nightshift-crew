@@ -37,6 +37,8 @@ export interface Config {
   coverageGuard: boolean;
   lcovPath: string;
   maxIssues: number;
+  /** Total issues one night may attempt, including replacements pulled in after failures. */
+  maxAttempts: number;
   maxPrs: number;
   /**
    * Sonar issue keys to leave out of every plan. Used to keep validation runs out of a fresh
@@ -97,6 +99,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
   const region = env("SONAR_REGION", DEFAULT_SONAR_REGION).toLowerCase();
   const regionHost = SONAR_HOSTS[region as SonarRegion] ?? SONAR_HOSTS[DEFAULT_SONAR_REGION];
   const gateMode: GateMode = env("NIGHTSHIFT_GATE_MODE", DEFAULT_GATE_MODE).toLowerCase() === "branch" ? "branch" : DEFAULT_GATE_MODE;
+  const maxIssues = num("NIGHTSHIFT_MAX_ISSUES", 8);
 
   const config: Config = {
     repoRoot,
@@ -124,7 +127,8 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     testCommand: env("NIGHTSHIFT_TEST_COMMAND", "npm run test:coverage --silent"),
     coverageGuard: bool("NIGHTSHIFT_COVERAGE_GUARD", true),
     lcovPath: env("NIGHTSHIFT_LCOV_PATH", "coverage/lcov.info"),
-    maxIssues: num("NIGHTSHIFT_MAX_ISSUES", 8),
+    maxIssues,
+    maxAttempts: num("NIGHTSHIFT_MAX_ATTEMPTS", maxIssues * 2),
     maxPrs: num("NIGHTSHIFT_MAX_PRS", 3),
     excludeIssueKeys: env("NIGHTSHIFT_EXCLUDE_ISSUE_KEYS")
       .split(",")

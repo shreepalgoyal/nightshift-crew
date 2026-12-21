@@ -74,15 +74,52 @@ describe("renderReport", () => {
     expect(text).toContain("did not clear verification tonight");
   });
 
-  it("reports resumed work when finished issues were skipped", () => {
+  it("does not call a normal tick skip a resume", () => {
     const text = renderReport(plan, [fixed], [], { skippedFinished: 2 });
-    expect(text).toContain("| Finished earlier, skipped this run | 2 |");
+    expect(text).toContain("| Finished earlier in this shift, skipped | 2 |");
     expect(text).toContain(
-      "Resumed from a previous run: 2 finished issue(s) were skipped, so no work was repeated."
+      "2 issue(s) had already finished earlier in this shift; later ticks skipped them, so no work was repeated."
     );
+    expect(text).not.toContain("Resumed");
     expect(text.indexOf("| Picked for tonight |")).toBeLessThan(
-      text.indexOf("| Finished earlier, skipped this run |")
+      text.indexOf("| Finished earlier in this shift, skipped |")
     );
+  });
+
+  it("uses resume wording only after an interrupted run", () => {
+    const text = renderReport(plan, [fixed], [], { skippedFinished: 2, restarted: true });
+    expect(text).toContain("| Finished before the restart, skipped | 2 |");
+    expect(text).toContain(
+      "Resumed after an interrupted run: 2 finished issue(s) were skipped, so no work was repeated."
+    );
+  });
+
+  it("notes when a fixed PR came from a diff Tirion wrote before exiting non-zero", () => {
+    const salvaged: IssueResult = {
+      ...fixed,
+      tirion: { ...fixed.tirion!, ok: false, exitCode: 1, outcome: "cancelled" }
+    };
+    const text = renderReport(plan, [salvaged], []);
+    expect(text).toContain("Tirion exited 1 (cancelled); the diff was still tested, gated and reviewed.");
+  });
+
+  it("renders a historical object outcome readably instead of [object Object]", () => {
+    const legacy: IssueResult = {
+      ...rejected,
+      outcome: "tirion-failed",
+      note: "Tirion exited 1 ([object Object]). Branch left for review.",
+      tirion: {
+        ok: false,
+        exitCode: 1,
+        outcome: { status: "failed" } as unknown as string,
+        sessionId: "",
+        durationMs: 0,
+        finalText: ""
+      }
+    };
+    const text = renderReport(plan, [legacy], []);
+    expect(text).toContain("Tirion exited 1 (failed). Branch left for review.");
+    expect(text).not.toContain("[object Object]");
   });
 
   it("says nothing failed when everything is green", () => {
@@ -122,6 +159,40 @@ describe("writeReport", () => {
     expect(text).toContain("issue i1 -> fixed (gate OK)");
     expect(text).toContain("issue i1 final: fixed");
     expect(text).not.toContain("tick.idle");
+  });
+
+  it("lists only work ticks and collapses idle heartbeats into a count", async () => {
+    const dir = tempDir();
+    const config = mockConfig(dir);
+    const day = createRunLogger(config.runsDir, "2026-12-19");
+    day.event("shift.start", { hours: 6.5 });
+    const t1 = day.child({ tickAt: "2026-12-19T01:00:00.000Z" });
+    t1.event("tick.due", {});
+    t1.event("night.start", { model: "echo", mock: true });
+    t1.event("scout.plan", { selected: 1, scanned: 5 });
+    t1.event("night.resume", { skippedFinished: 1, pending: 1 });
+    t1.event("issue.start", { issueKey: "i1", rule: "typescript:S1" });
+    t1.event("characterization.commit", { issueKey: "i1", files: ["test/a.test.ts"] });
+    t1.event("tirion.fix.done", { issueKey: "i1", ok: true, durationMs: 95_000 });
+    t1.event("verify.done", { issueKey: "i1", testsOk: true, gateStatus: "OK", sonarAfter: "clear" });
+    t1.event("issue.published", { issueKey: "i1", outcome: "fixed", gateStatus: "OK" });
+    t1.event("issue.final", { issueKey: "i1", outcome: "fixed" });
+    t1.event("night.finished", {});
+    for (let i = 0; i < 3; i += 1) {
+      day.child({ tickAt: `2026-12-19T02:0${i}:00.000Z` }).event("tick.idle", {});
+    }
+    day.event("shift.stop", { reason: "duration" });
+
+    const outcome = await writeReport(config, day, plan, [fixed]);
+    expect(outcome.text).toContain("shift started for 6.5h");
+    expect(outcome.text).toContain("issue i1 started (typescript:S1)");
+    expect(outcome.text).toContain("characterization tests committed: `test/a.test.ts`");
+    expect(outcome.text).toContain("Tirion i1 ok=true 1.6m");
+    expect(outcome.text).toContain("verify i1: tests passed, gate OK, rule clear");
+    expect(outcome.text).toContain("issue i1 -> fixed (gate OK)");
+    expect(outcome.text).not.toContain("final: fixed");
+    expect(outcome.text).toContain("3 idle heartbeat tick(s)");
+    expect(outcome.text).not.toContain("tick.idle");
   });
 
   it("sends Slack and Discord notifications in live mode", async () => {

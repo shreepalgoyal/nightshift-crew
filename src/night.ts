@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import type { Config } from "./config.js";
 import { createRunLogger, nightDate, type RunLogger } from "./logger.js";
 import {
@@ -136,9 +136,27 @@ export async function planNight(
   return plan;
 }
 
+/**
+ * Refill slots that failed or were refused, without letting one bad rule consume the night.
+ * A failed issue keeps its slot in the plan as history; a replacement is appended while the plan
+ * is under `maxAttempts`. Rule caps count only issues still waiting, so a failed S3776 does not
+ * permanently block another S3776 from being tried.
+ */
 async function refreshPlan(config: Config, logger: RunLogger, plan: NightPlan): Promise<NightPlan> {
-  if (plan.issues.length >= config.maxIssues) {
-    logger.event("scout.refresh", { date: plan.date, scanned: plan.scanned, added: 0, issues: [], full: true });
+  const active = plan.issues.filter((issue) => issue.status !== "done" && issue.status !== "failed");
+  const room = Math.max(0, config.maxIssues - active.length);
+  const attemptsLeft = Math.max(0, config.maxAttempts - plan.issues.length);
+  if (room === 0 || attemptsLeft === 0) {
+    logger.event("scout.refresh", {
+      date: plan.date,
+      scanned: plan.scanned,
+      added: 0,
+      issues: [],
+      full: true,
+      active: active.length,
+      planned: plan.issues.length,
+      attemptsLeft
+    });
     return plan;
   }
   try {
@@ -149,16 +167,16 @@ async function refreshPlan(config: Config, logger: RunLogger, plan: NightPlan): 
       .filter(isSafeToFix)
       .map(normalizeIssue)
       .filter((issue) => !known.has(issue.key) && !excluded.has(issue.key));
-    const room = Math.max(0, config.maxIssues - plan.issues.length);
+    const limit = Math.min(room, attemptsLeft);
     const cap = ruleCap(config.maxIssues);
     const counts = new Map<string, number>();
-    for (const issue of plan.issues) {
+    for (const issue of active) {
       const id = ruleId(issue.rule);
       counts.set(id, (counts.get(id) ?? 0) + 1);
     }
     const added: Array<NightIssue & { status: "pending"; attempts: number }> = [];
     for (const issue of [...fresh].sort((a, b) => rulePriority(a.rule) - rulePriority(b.rule))) {
-      if (added.length >= room) break;
+      if (added.length >= limit) break;
       const id = ruleId(issue.rule);
       const count = counts.get(id) ?? 0;
       if (count >= cap) continue;
@@ -172,7 +190,10 @@ async function refreshPlan(config: Config, logger: RunLogger, plan: NightPlan): 
       date: plan.date,
       scanned: raw.length,
       added: added.length,
-      issues: added.map((issue) => issue.key)
+      issues: added.map((issue) => issue.key),
+      active: active.length,
+      planned: plan.issues.length,
+      attemptsLeft: attemptsLeft - added.length
     });
   } catch (error) {
     logger.event("scout.refresh.failed", {
@@ -181,6 +202,28 @@ async function refreshPlan(config: Config, logger: RunLogger, plan: NightPlan): 
     });
   }
   return plan;
+}
+
+/**
+ * A crash leaves a `night.start` with no matching `night.finished`. A normal tick always closes
+ * its own night, so this is the difference between "we were killed and came back" and "the next
+ * scheduled tick skipped work that already finished earlier in the same shift".
+ */
+export function previousRunInterrupted(config: Config, date: string): boolean {
+  const file = join(config.runsDir, `${date}.jsonl`);
+  if (!existsSync(file)) return false;
+  let open = false;
+  for (const raw of readFileSync(file, "utf8").split("\n")) {
+    if (!raw.trim()) continue;
+    try {
+      const event = JSON.parse(raw) as { kind?: string };
+      if (event.kind === "night.start") open = true;
+      else if (event.kind === "night.finished") open = false;
+    } catch {
+      // ignore a partial trailing line
+    }
+  }
+  return open;
 }
 
 export interface NightOutcome {
@@ -206,11 +249,13 @@ export async function runNight(
   }
 
   try {
+    const restarted = previousRunInterrupted(config, date);
     logger.event("night.start", {
       date,
       model: config.model,
       mock: config.mock,
-      pid: process.pid
+      pid: process.pid,
+      restarted
     });
 
     const plan = await planNight(config, logger, date);
@@ -218,14 +263,15 @@ export async function runNight(
     const finishedIssues = plan.issues.filter((issue) => issue.status === "done" || issue.status === "failed");
     const skippedFinished = finishedIssues.length;
     const pending = plan.issues.length - skippedFinished;
-    const resume = skippedFinished > 0 ? { skippedFinished } : undefined;
+    const resume = skippedFinished > 0 ? { skippedFinished, restarted } : undefined;
     if (skippedFinished > 0) {
       logger.event("night.resume", {
         date,
         skippedFinished,
         skippedFinishedKeys: finishedIssues.map((issue) => issue.key),
         pending,
-        budget: config.issuesPerRun
+        budget: config.issuesPerRun,
+        restarted
       });
     }
 

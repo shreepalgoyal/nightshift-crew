@@ -113,15 +113,26 @@ describe("tick", () => {
     expect(first.outcome?.report.fixed).toBe(2);
   });
 
-  it("stops re-scanning once the nightly plan is full", async () => {
+  it("stops re-scanning once the nightly attempt cap is reached", async () => {
     const root = tempDir();
-    const config = mockConfig(root, { intervalMs: 60_000, maxIssues: 1 });
+    const config = mockConfig(root, { intervalMs: 60_000, maxIssues: 1, maxAttempts: 1 });
     await tick(config, DATE, T0);
     const second = await tick(config, DATE, new Date(T0.getTime() + 120_000));
     expect(second.status).toBe("ran");
     expect(second.outcome?.results).toHaveLength(1);
     const refresh = logEvents(root).find((event) => event.kind === "scout.refresh");
     expect(refresh).toMatchObject({ added: 0, full: true });
+  });
+
+  it("backfills a failed slot from the scout list until the attempt cap", async () => {
+    const root = tempDir();
+    const config = mockConfig(root, { intervalMs: 60_000, maxIssues: 1, maxAttempts: 2 });
+    await tick(config, DATE, T0);
+    const second = await tick(config, DATE, new Date(T0.getTime() + 120_000));
+    expect(second.status).toBe("ran");
+    expect(second.outcome?.results).toHaveLength(2);
+    const refresh = logEvents(root).find((event) => event.kind === "scout.refresh");
+    expect(refresh).toMatchObject({ added: 1, issues: ["mock-issue-2"], planned: 2, attemptsLeft: 0 });
   });
 
   it("records an error when another live process holds the lock, then resumes when it is released", async () => {

@@ -38,6 +38,15 @@ caffeinate -dimsu nohup npx tsx src/cli.ts shift --date 2026-12-21 --hours 6.5 -
   `servedProvider`/`servedModel` OpenRouter reported in Omega's response metadata.
 - `shift.start`, `tick.idle`/`tick.due`, and `shift.stop` give the start, stop, and heartbeat times.
 
-## Results (filled in after the shift stops)
+## Results
 
-_Pending completion of the unattended shift._
+- **Stopped:** Monday 21 December 2026, **07:02:35.598 IST** (`2026-12-21T01:32:35.598Z`), span **6.500 h**, `shift.stop` `reason: "duration"`, `signal: null`, `errors: 0`; the process exited on its own.
+- **Log:** `runs/2026-12-21.jsonl`, 858 events, 219,235 bytes. 344 ticks = **12 work ticks + 332 idle heartbeats**; `tick.due` 12, `tick.done` 12, `tick.error` 0. Largest gap 913.1 s inside the `seq` Tirion fix (Prettier/npx detour, not sleep or network).
+- **Outcome:** 12 issues attempted, 8 pull requests opened (#3–#10), 6 marked ready (#3, #4, #6, #7, #8, #9), 2 drafts after Reviewer refusals (#5, #10), 4 runs without a PR (`sea`, `seq` = `tirion-failed`; `seg`, `seE` = `uncharacterized`). All 8 PR gates `OK`, all 8 `sonar_after` clear, 0 merged.
+- **PR #10 (`sey`, S107):** gate OK and rule gone, Reviewer rejected: `arguments[7]` hid the 8th parameter instead of refactoring to an options object. Kept as an honest refusal.
+- **PR #5 (`sef`, S3776):** Reviewer rejected because the 12,000-char review input was filled by the 15.8 KB test diff before the 15.5 KB fix; the branch has both commits. Fixed in `composeReviewDiff` (fix first, 32k budget, file list, `reviewer.diff` log); re-rendered input is 31,489 chars with both diffs.
+- **`sea` / `seq`:** both ran `npx prettier` from the network; `seq` spent ~15 min formatting and was cancelled when a destructive cleanup was refused after the fix was written. Fixed with prompt rules, `npm_config_offline=true`, and verifying a committed diff even when Tirion exits non-zero.
+- **Fixed after the run:** within-shift skip vs crash-resume wording, `[object Object]` Tirion outcome, compact work-tick timeline, slot backfill up to `NIGHTSHIFT_MAX_ATTEMPTS`.
+- **Spend:** OpenRouter total $0.089320 ($0.033279 before → ~$0.056 overnight), remaining $4.91068. No exit-75 retries, no network errors.
+- **Evidence bundle:** `runs/2026-12-21/` (unedited log, plan, results, checkpoints, schedule, shift output, original report, regenerated report) with hashes, 12-call review-input audit and defect notes in `runs/2026-12-21/README.md`.
+- **Disclosures:** the Mac ran on battery for part of the night; GitHub and OpenRouter dashboards were checked read-only during the run. Neither touched the agents. The shift was not killed or restarted; the pull-the-plug test is a separate short run (`docs/PLUG_TEST.md`).
