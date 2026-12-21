@@ -35,7 +35,7 @@ Built for the **[Night Shift hackathon](https://www.wemakedevs.org/hackathons/ni
 
 **Defects the live run exposed in the crew itself** are fixed after the run: normal within-shift tick skips were labelled "Resumed from a previous run"; a stored Tirion outcome rendered as `([object Object])`; the report timeline showed only the last 14 lines instead of the 12 work ticks; failed slots were never refilled (`NIGHTSHIFT_MAX_ATTEMPTS` backfill now). The original `MORNING_REPORT.md` is kept unedited; [`MORNING_REPORT.regenerated.md`](./runs/2026-12-21/MORNING_REPORT.regenerated.md) is the same data through the fixed renderer.
 
-**Which code produced this log.** The shift started from commit **`03a474a`** (`log served model routes and tick time`, 21 Dec 00:31 IST, 161 tests). `d4d0181` (00:33 IST) only recorded the start time in `README.md` and `docs/OVERNIGHT_RUN.md` while the shift was already running; it changed no code. The one later commit that changes runtime behaviour is **`34c47de`** (`fix review input, slot backfill and report wording`, 11:24 IST): fix-first 32k Reviewer input, keeping and verifying a committed diff when Tirion exits non-zero, npm-offline/prompt guard against Prettier detours, failed-slot backfill, within-shift vs crash-resume report wording, compact work-tick timeline, readable Tirion outcomes. `e6eee13` only adds the unedited evidence and docs. A judge cloning `main` therefore runs the hardened crew, not the exact launch commit; the raw log and checkpoints in `runs/2026-12-21*` were written by `03a474a` and are unedited. `git checkout 03a474a` reproduces the launch version.
+**Which code produced this log.** The shift started from commit **`03a474a`** (`log served model routes and tick time`, 21 Dec 00:31 IST, 161 tests). `d4d0181` (00:33 IST) only recorded the start time in `README.md` and `docs/OVERNIGHT_RUN.md` while the shift was already running; it changed no code. Two later commits change runtime behaviour: **`34c47de`** (`fix review input, slot backfill and report wording`, 11:24 IST) — fix-first 32k Reviewer input, keeping and verifying a committed diff when Tirion exits non-zero, npm-offline/prompt guard against Prettier detours, failed-slot backfill, within-shift vs crash-resume report wording, compact work-tick timeline, readable Tirion outcomes — and **`4a41dbb`** (`use the shift clock for tick schedule timestamps`) — `tick` now advances the schedule from the same clock the shift injects, removing a real-clock race that could make one tick look early/late in CI. `e6eee13`, `d5bcc64` and `0c184c5` only add evidence and docs. A judge cloning `main` therefore runs the hardened crew, not the exact launch commit; the raw log and checkpoints in `runs/2026-12-21*` were written by `03a474a` and are unedited. `git checkout 03a474a` reproduces the launch version.
 
 **Disclosures.** The Mac ran on battery for part of the night, and the GitHub and OpenRouter dashboards were checked read-only during the run. Neither touched the agents, their inputs or their state, and nothing under `runs/` or `.omega/` from that night was edited. The shift was not killed or restarted; the pull-the-plug test is a separate short run — see [`docs/PLUG_TEST.md`](./docs/PLUG_TEST.md).
 
@@ -166,7 +166,7 @@ Expected: the second run prints `RESUME mock-issue-2 from superstep …`, the re
 npm install
 cp .env.example .env      # fill in for live runs; the demo needs nothing
 npm run demo              # offline mock night → ./.demo (no model, git, GitHub or SonarQube calls)
-npm test                  # 173 unit/integration tests, includes the real kill-and-resume test
+npm test                  # 174 unit/integration tests, includes the real kill-and-resume test
 npm run test:coverage     # also writes coverage/lcov.info for SonarQube
 ```
 
@@ -306,7 +306,7 @@ The `--mock` flag forces the offline mode (echo model, no git/network calls) reg
 
 ```bash
 npm run typecheck        # strict TypeScript, no errors
-npm run test:coverage    # 173 tests across 16 files; ~92.7% statements, ~94.3% lines
+npm run test:coverage    # 174 tests across 16 files; ~92.7% statements, ~94.3% lines
 ```
 
 The suite covers config validation (including region → host mapping and gate mode), the issue safety filter, SonarQube API parsing for both `branch` and `pullRequest` gate targets, `sonar_after` re-queries, draft-PR creation and mark-ready, Tirion process handling (parsing, timeout, retries, secret filtering), the live two-commit characterization flow against a real temporary repository and a fake Tirion binary (test commit first, resume reuse, non-test/empty/failed/failing-test/commit-failure rejections, reviewer diff), git operations against a real temporary repository with a bare remote (pathspec exclusions, protected paths, idempotent commits and pushes, PR reuse via a fake `gh`), the nightly pacing and resume ledger, the live coverage guard (missing report, unreadable diff, uncovered changed lines, and the disabled path), schedule/tick/shift durability, report rendering and notifications, CLI commands, and the end-to-end **SIGKILL → restart → resume** scenario.
