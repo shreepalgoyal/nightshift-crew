@@ -1,6 +1,6 @@
 # Dashboard plan — static one-page night report
 
-Status: plan only (21 Dec 2026). The generator is not built yet; it is the next Tirion on-camera build.
+Status: **built** (22 Dec 2026). `src/dashboard.ts`, `src/dashboard.test.ts`, the `dashboard` CLI command and `npm run dashboard` generate [`docs/index.html`](./index.html), published at <https://shreepalgoyal.github.io/nightshift-crew/>. The generator was written by OpenCode (DeepSeek V4 Flash) in code; the original on-camera Tirion build order at the bottom was not executed and is kept for reference only.
 
 ## Goal
 
@@ -105,7 +105,21 @@ The page must remain short enough to scan: summary first, cards/details after; l
 - Check the page in a private browser window (not logged in) and with Wi-Fi off by double-clicking the
   local `docs/index.html`.
 
-## On-camera build order (Tirion)
+## Implementation notes (22 Dec 2026)
+
+- `src/dashboard.ts` implements `loadDashboardData`, `buildNightModel` / `buildDashboardModel`,
+  `renderDashboardHtml`, `writeDashboard`, redaction and the fail-closed output scan.
+- `npm run dashboard` regenerates `docs/index.html` from `runs/` with no network, model calls, secrets or
+  edits to `runs/`. `--runs`, `--out` and `--date` override the inputs and default tab.
+- `src/dashboard.test.ts` covers the fixture cases below; the real page renders both the `2026-12-21`
+  overnight shift (default) and the separate `2026-12-22` plug test, with PR #5's 12,000-character
+  truncation and PR #10's Reviewer refusal called out honestly.
+- `runs/` was not modified. The generated file is committed at `docs/index.html`.
+
+## Original on-camera build order (Tirion, not executed)
+
+> Historical plan only: the dashboard was implemented by OpenCode after the video assets were assembled,
+> not in an on-camera Tirion segment. These steps are kept for reference.
 
 1. Show this plan and the evidence inputs; confirm `runs/` is untouched.
 2. Ask Tirion to add tests first for the fixture cases, then implement `src/dashboard.ts` and the CLI

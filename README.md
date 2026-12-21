@@ -4,6 +4,8 @@
 
 Night Shift Crew is an autonomous overnight crew that reads open issues from **SonarQube Cloud**, gives the safe ones to **Tirion** to fix, and verifies every fix with the test suite and the **SonarQube quality gate**. One LLM agent (the **Reviewer**) checks each diff; the rest of the pipeline is deterministic TypeScript stages. In the default PR-first mode the crew opens a **draft** pull request so SonarQube can analyse it, and marks it ready only after the Reviewer approves, tests pass, the PR's quality gate is green and the fixed rule is no longer reported. The crew never merges. In the morning you get a `MORNING_REPORT.md` — what shipped, what failed, and what needs a human.
 
+**Quick links:** [Morning dashboard](https://shreepalgoyal.github.io/nightshift-crew/) · [Raw overnight run log](./runs/2026-12-21.jsonl) · [Morning report](./runs/2026-12-21/MORNING_REPORT.md) · [SonarQube Cloud project](https://sonarqube.us/project/overview?id=shreepalgoyal_nightshift-crew) · [Target fork](https://github.com/shreepalgoyal/tgen)
+
 Built for the **[Night Shift hackathon](https://www.wemakedevs.org/hackathons/nightshift)** (WeMakeDevs × Sonar × Future AGI) on the *Tech Debt Night Crew* idea.
 
 - **Tirion** (Sonar's coding agent) writes every code fix in headless mode.
@@ -15,6 +17,8 @@ Built for the **[Night Shift hackathon](https://www.wemakedevs.org/hackathons/ni
 ## The overnight run — 21 December 2026
 
 **00:32:35 → 07:02:35 IST, 6.500 hours unattended, process exited on its own** (`shift.stop`, `reason: "duration"`, 0 errors). The raw log has 858 events in [`runs/2026-12-21.jsonl`](./runs/2026-12-21.jsonl): 12 work ticks and 332 idle heartbeats. The unedited evidence bundle — raw log, plan, results, checkpoints, schedule and the report generated that night — is in [`runs/2026-12-21/`](./runs/2026-12-21/README.md).
+
+The same evidence is rendered as a scannable static **morning dashboard** at **[shreepalgoyal.github.io/nightshift-crew](https://shreepalgoyal.github.io/nightshift-crew/)** (built by `npm run dashboard` from [`src/dashboard.ts`](./src/dashboard.ts); generated file at [`docs/index.html`](./docs/index.html)). It opens on the 6.5 h overnight shift and keeps the separate `2026-12-22` plug test on its own tab; it shows the PR cards, the honest Reviewer refusal on #10, the truncated review input on #5, the needs-a-human list, resume evidence and cost.
 
 | Result on the fork `shreepalgoyal/tgen` | Count |
 | --- | ---: |
@@ -46,7 +50,7 @@ Reviewer verdicts across all 12 runs were **10 APPROVE, 2 REJECT**:
 
 **Defects the live run exposed in the crew itself** are fixed after the run: normal within-shift tick skips were labelled "Resumed from a previous run"; a stored Tirion outcome rendered as `([object Object])`; the report timeline showed only the last 14 lines instead of the 12 work ticks; failed slots were never refilled (`NIGHTSHIFT_MAX_ATTEMPTS` backfill now). The original `MORNING_REPORT.md` is kept unedited; [`MORNING_REPORT.regenerated.md`](./runs/2026-12-21/MORNING_REPORT.regenerated.md) is the same data through the earlier post-run renderer and is also left unedited.
 
-**Which code produced this log.** The shift started from commit **`03a474a`** (`log served model routes and tick time`, 21 Dec 00:31 IST, 161 tests). `d4d0181` (00:33 IST) only recorded the start time in `README.md` and `docs/OVERNIGHT_RUN.md` while the shift was already running; it changed no code. Two later commits change runtime behaviour during or after the run: **`34c47de`** (`fix review input, slot backfill and report wording`, 11:24 IST) — fix-first 32k Reviewer input, keeping and verifying a committed diff when Tirion exits non-zero, npm-offline/prompt guard against Prettier detours, failed-slot backfill, within-shift vs crash-resume report wording, compact work-tick timeline, readable Tirion outcomes — and **`4a41dbb`** (`use the shift clock for tick schedule timestamps`) — `tick` now advances the schedule from the same clock the shift injects, removing a real-clock race that could make one tick look early/late in CI. After the run, **`a8fb6af`** (`show wall-clock date in morning report heading`) changed the report heading to use the real wall-clock UTC date (with a note when it differs from the logical `--date` label), so a report generated after midnight does not look like the previous day. `e6eee13`, `d5bcc64`, `0c184c5`, `fbf4a75`, `e4b54a9` and `614cfd3` only add evidence, docs or the dashboard plan; `6006b6e` is a test-only adjustment for the new heading, and `a0cec44` only updates README authorship/draft-PR wording and a stale line in `docs/RUN_NOTES.md`. The docs-only commits `96cfff1` and `d6b9cee` add architecture/review documentation and saved schedule evidence only, and a later docs-only commit updates the README findings/snapshots and documentation path placeholders. Four further **post-run behaviour commits**, all written by Tirion in its desktop app on camera and listed in [Post-run findings](#post-run-findings), changed the crew after the run: **`b4bc60f`** (allowlist the test-command environment), **`61413ac`** (fail closed when the fix path guard cannot read the git diff), **`03c6b95`** (require the Tirion sandbox preflight and explicit flags) and **`432cbba`** (fix morning-report wording, draft PR links, scanned total and characterization notes). None of these change the saved run evidence; a judge cloning `main` therefore runs the hardened crew, not the exact launch commit, and the raw log and checkpoints in `runs/2026-12-21*` were written by `03a474a` and are unedited. `git checkout 03a474a` reproduces the launch version.
+**Which code produced this log.** The shift started from commit **`03a474a`** (`log served model routes and tick time`, 21 Dec 00:31 IST, 161 tests). `d4d0181` (00:33 IST) only recorded the start time in `README.md` and `docs/OVERNIGHT_RUN.md` while the shift was already running; it changed no code. Two later commits change runtime behaviour during or after the run: **`34c47de`** (`fix review input, slot backfill and report wording`, 11:24 IST) — fix-first 32k Reviewer input, keeping and verifying a committed diff when Tirion exits non-zero, npm-offline/prompt guard against Prettier detours, failed-slot backfill, within-shift vs crash-resume report wording, compact work-tick timeline, readable Tirion outcomes — and **`4a41dbb`** (`use the shift clock for tick schedule timestamps`) — `tick` now advances the schedule from the same clock the shift injects, removing a real-clock race that could make one tick look early/late in CI. After the run, **`a8fb6af`** (`show wall-clock date in morning report heading`) changed the report heading to use the real wall-clock UTC date (with a note when it differs from the logical `--date` label), so a report generated after midnight does not look like the previous day. `e6eee13`, `d5bcc64`, `0c184c5`, `fbf4a75`, `e4b54a9` and `614cfd3` only add evidence, docs or the dashboard plan; `6006b6e` is a test-only adjustment for the new heading, and `a0cec44` only updates README authorship/draft-PR wording and a stale line in `docs/RUN_NOTES.md`. The docs-only commits `96cfff1` and `d6b9cee` add architecture/review documentation and saved schedule evidence only, and a later docs-only commit updates the README findings/snapshots and documentation path placeholders. Four further **post-run behaviour commits**, all written by Tirion in its desktop app on camera and listed in [Post-run findings](#post-run-findings), changed the crew after the run: **`b4bc60f`** (allowlist the test-command environment), **`61413ac`** (fail closed when the fix path guard cannot read the git diff), **`03c6b95`** (require the Tirion sandbox preflight and explicit flags) and **`432cbba`** (fix morning-report wording, draft PR links, scanned total and characterization notes). None of these change the saved run evidence; a judge cloning `main` therefore runs the hardened crew, not the exact launch commit, and the raw log and checkpoints in `runs/2026-12-21*` were written by `03a474a` and are unedited. `git checkout 03a474a` reproduces the launch version. A later commit adds the static dashboard generator (`src/dashboard.ts`, `src/dashboard.test.ts`, CLI wiring and generated `docs/index.html`); it reads `runs/` read-only and does not change the evidence.
 
 **Disclosures.** The Mac ran on battery for part of the night, and the GitHub and OpenRouter dashboards were checked read-only during the run. Neither touched the agents, their inputs or their state, and nothing under `runs/` or `.omega/` from that night was edited. The shift was not killed or restarted; the pull-the-plug test is a separate short run — see [`docs/PLUG_TEST.md`](./docs/PLUG_TEST.md).
 
@@ -190,8 +194,9 @@ Expected: the second run prints `RESUME mock-issue-2 from superstep …`, the re
 npm install
 cp .env.example .env      # fill in for live runs; the demo needs nothing
 npm run demo              # offline mock night → ./.demo (no model, git, GitHub or SonarQube calls)
-npm test                  # 189 unit/integration tests at 432cbba, includes the real kill-and-resume test
+npm test                  # 200 unit/integration tests, includes dashboard and the real kill-and-resume test
 npm run test:coverage     # also writes coverage/lcov.info for SonarQube
+npm run dashboard         # rebuild the static docs/index.html from runs/ (read-only, offline)
 ```
 
 ### Going live (one paid API key for both tools)
@@ -256,6 +261,7 @@ The worker clone commits only code fixes: `runs/`, `.omega/`, `.demo/`, `MORNING
 ## What you wake up to
 
 - **`MORNING_REPORT.md`** — every fixed issue with its PR link, gate result, Reviewer verdict, characterization files and Tirion's own summary; every issue that needs attention with the branch left behind, draft PR links (including historical recovery from `pr.draft` log events), characterization files or notes, and honest test wording (`tests not run` when verification was skipped, `tests failed` only when tests actually ran and failed); what is still queued; the scan metric (`first N of M` when Sonar reported more than the page cap); and a timeline built from the run log.
+- **`docs/index.html`** — the static one-page morning dashboard generated from `runs/` by `npm run dashboard`: summary metrics, work-tick timeline with collapsed idle heartbeats, PR cards, needs-a-human list, resume evidence, exact Reviewer cost, separately labelled external spend and raw-log links. Self-contained, offline, no CDN, no secrets or private paths; published at [shreepalgoyal.github.io/nightshift-crew](https://shreepalgoyal.github.io/nightshift-crew/).
 - **`runs/<night date>.jsonl`** — one JSON object per event (`shift.start`, `tick.idle`, `tick.due`, `scout.plan`, `scout.refresh`, `issue.start`, `issue.resume`, `workflow.checkpointed`, `tirion.characterize.start`, `tirion.characterize.done`, `characterization.commit`, `characterization.rejected`, `git.commit`, `tirion.fix.done`, `verify.done`, `issue.published`, `report.written`, `shift.stop`, …). `--date YYYY-MM-DD` names the state directory and log file for the night (defaults to the current UTC day). Every line written during a tick carries `tickAt`, and `tirion.*.done` / `reviewer.call` lines record the configured provider and model plus the upstream provider/model that served each call. Heartbeats from `shift` are timestamped proof the crew was alive unattended. `NIGHTSHIFT_EXCLUDE_ISSUE_KEYS` keeps earlier validation issues out of a fresh plan.
 
 ### Safety rails (it is safe to leave alone)
@@ -280,7 +286,7 @@ The worker clone commits only code fixes: `runs/`, `.omega/`, `.demo/`, `MORNING
 
 ```text
 src/
-  cli.ts              commands: plan, run, resume, tick, shift, report, status, doctor, demo
+  cli.ts              commands: plan, run, resume, tick, shift, report, status, doctor, demo, dashboard
   config.ts           env/.env config + live validation
   night.ts            Warden: lock, plan refresh, runNight orchestration
   rules.ts            rule ranking helpers (preferred refactoring rules, renames last)
@@ -288,6 +294,7 @@ src/
   shift.ts            long-running supervisor loop + signal handling + heartbeats
   workflow.ts         Omega workflow, Reviewer agent, checkpoint saver, per-issue tools
   report.ts           MORNING_REPORT.md renderer + Slack/Discord notifications
+  dashboard.ts        static morning dashboard generator (reads runs/ read-only)
   state.ts            paths, atomic JSON writes, issue results, plan types
   logger.ts           append-only JSONL run log
   tools/
@@ -301,6 +308,8 @@ sonar-project.properties   SonarQube Cloud config (Sonar way gate, unchanged)
 .env.example               every setting, no secrets
 runs/                      run log evidence committed after live shifts
 MORNING_REPORT.md          latest morning report from a live shift
+docs/index.html            generated morning dashboard (GitHub Pages)
+docs/DASHBOARD_PLAN.md     dashboard spec, implementation notes and tests
 ```
 
 ### Configuration
@@ -374,9 +383,9 @@ Per the hackathon rules, every AI tool used to build this project is listed here
 
 ### AI tools used besides Tirion
 
-- **OpenCode (with DeepSeek V4 Flash)** — the main non-Tirion coding assistant. It wrote the initial scaffold, tests and docs, the pre-run crew hardening, and the earlier post-run OpenCode crew fixes (review input budget, slot backfill, offline npm guard, wall-clock report heading, dashboard plan and this README). For the four on-camera hardening commits `b4bc60f`, `61413ac`, `03c6b95` and `432cbba`, Tirion wrote the code, tests and README updates in its desktop app while OpenCode only relayed prompts, ran the checks, and committed/pushed; OpenCode wrote the follow-up docs cleanup. At the `614cfd3` snapshot it has **27 full commits and the OpenCode share of the mixed commit `64d63e4`**: **+23,917/−312 lines** across all files in the 27 full commits, plus **+522/−51** from the rest of `64d63e4`; inside `src/**` (code and tests) that is **+6,615/−212 plus +508/−49 = +7,123/−261**. The full-commit total includes 14,115 added lines of crew-generated evidence checked into `runs/` and 1,941 added lines of `package-lock.json`. This later docs-only commit is not in that snapshot. It did not write any fix in the target repository.
+- **OpenCode (with DeepSeek V4 Flash)** — the main non-Tirion coding assistant. It wrote the initial scaffold, tests and docs, the pre-run crew hardening, the earlier post-run OpenCode crew fixes (review input budget, slot backfill, offline npm guard, wall-clock report heading, dashboard plan and this README), and the dashboard implementation (`src/dashboard.ts`, `src/dashboard.test.ts`, CLI wiring and generated `docs/index.html`). For the four on-camera hardening commits `b4bc60f`, `61413ac`, `03c6b95` and `432cbba`, Tirion wrote the code, tests and README updates in its desktop app while OpenCode only relayed prompts, ran the checks, and committed/pushed; OpenCode wrote the follow-up docs cleanup. At the `614cfd3` snapshot it has **27 full commits and the OpenCode share of the mixed commit `64d63e4`**: **+23,917/−312 lines** across all files in the 27 full commits, plus **+522/−51** from the rest of `64d63e4`; inside `src/**` (code and tests) that is **+6,615/−212 plus +508/−49 = +7,123/−261**. The full-commit total includes 14,115 added lines of crew-generated evidence checked into `runs/` and 1,941 added lines of `package-lock.json`. Later docs and dashboard commits are not in that snapshot. It did not write any fix in the target repository.
 - **Claude (Anthropic)** — used in chat on 21 December 2026 for planning, audit and review advice (rubric check, authorship and demo feedback, README and submission wording). It wrote no repository code or commits.
-- **ElevenLabs** — generated the voiceover audio for the demo video from the script in `demo-kit/narration.txt`. It wrote no repository code, commits or run evidence.
+- **ElevenLabs** — generated the voiceover audio for the demo video from the demo narration script. It wrote no repository code, commits or run evidence.
 - **Omega (Future AGI)** — the agent runtime the crew's nightly work runs on; the Reviewer agent is an Omega agent. Model calls used OpenRouter `deepseek/deepseek-v4.1-flash-1214`.
 - **SonarQube Cloud** — static analysis and the quality gate on `main` and every fix branch; not a coding assistant.
 

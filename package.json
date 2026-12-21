@@ -21,7 +21,8 @@
     "report": "tsx src/cli.ts report",
     "status": "tsx src/cli.ts status",
     "doctor": "tsx src/cli.ts doctor",
-    "demo": "tsx src/cli.ts demo"
+    "demo": "tsx src/cli.ts demo",
+    "dashboard": "tsx src/cli.ts dashboard"
   },
   "dependencies": {
     "@future-agi/omega-core": "^1.5.0",

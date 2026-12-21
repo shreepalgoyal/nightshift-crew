@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { argv, exit } from "node:process";
 import { loadConfig, validateLiveConfig, type Config } from "./config.js";
+import { writeDashboard } from "./dashboard.js";
 import { createRunLogger, nightDate } from "./logger.js";
 import { planNight, runNight, type NightOutcome } from "./night.js";
 import { writeReport } from "./report.js";
@@ -27,6 +28,8 @@ export interface CliArgs {
   date?: string;
   mock: boolean;
   root?: string;
+  runs?: string;
+  out?: string;
   json: boolean;
   hours?: number;
   pollMs?: number;
@@ -36,6 +39,8 @@ export interface CliArgs {
 const VALUE_FLAGS: Record<string, keyof CliArgs> = {
   "--date": "date",
   "--root": "root",
+  "--runs": "runs",
+  "--out": "out",
   "--hours": "hours",
   "--poll-ms": "pollMs",
   "--duration-ms": "durationMs"
@@ -102,6 +107,7 @@ export function usage(): string {
     "  tsx src/cli.ts status  [--date YYYY-MM-DD] [--json]",
     "  tsx src/cli.ts doctor  [--json]                  check setup without spending tokens",
     "  tsx src/cli.ts demo    [--root DIR] [--mock] [--json]   offline mock run (default ./.demo)",
+    "  tsx src/cli.ts dashboard [--runs DIR] [--out FILE] [--date YYYY-MM-DD] [--json]   static night dashboard",
     "",
     "Environment (see .env.example): OMEGA_MODEL, NIGHTSHIFT_REVIEWER_MODEL, SONAR_TOKEN,",
     "SONAR_PROJECT_KEY, SONAR_ORGANIZATION, GITHUB_REPO, TIRION_BIN, NIGHTSHIFT_* overrides.",
@@ -171,6 +177,35 @@ async function cmdStatus(config: Config, date: string, json: boolean, io: CliIo)
   io.out(`planned=${summary.planned} processed=${summary.processed} fixed=${summary.fixed}\n`);
   for (const result of results) {
     io.out(`- ${result.issueKey}: ${result.outcome}${result.prUrl ? ` ${result.prUrl}` : ""}\n`);
+  }
+}
+
+async function cmdDashboard(config: Config, args: CliArgs, io: CliIo): Promise<void> {
+  const runsDir = resolve(args.runs ?? join(config.repoRoot, "runs"));
+  const outPath = resolve(args.out ?? join(config.repoRoot, "docs", "index.html"));
+  const { model } = writeDashboard(runsDir, outPath, {
+    defaultDate: args.date ? resolveDate({ date: args.date }) : undefined
+  });
+  if (args.json) {
+    io.out(
+      `${JSON.stringify(
+        {
+          path: outPath,
+          defaultDate: model.defaultDate,
+          nights: model.nights.map((night) => ({
+            date: night.date,
+            attempted: night.summary.attempted,
+            prsOpened: night.summary.prsOpened,
+            ready: night.summary.ready,
+            needsAttention: night.summary.needsAttention
+          }))
+        },
+        null,
+        2
+      )}\n`
+    );
+  } else {
+    io.out(`Dashboard written to ${outPath} (${model.nights.length} night(s), default ${model.defaultDate})\n`);
   }
 }
 
@@ -345,6 +380,10 @@ export async function runCli(rawArgs: string[], io: CliIo = consoleIo): Promise<
       }
       case "doctor":
         return cmdDoctor(config, args.json, io);
+      case "dashboard": {
+        await cmdDashboard(config, args, io);
+        return 0;
+      }
       default:
         io.err(`nightshift: unknown command '${args.command}'\n\n${usage()}`);
         return 1;

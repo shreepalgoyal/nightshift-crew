@@ -62,7 +62,7 @@ describe("resolveDate and usage", () => {
 
   it("prints every command in the usage text", () => {
     const text = usage();
-    for (const command of ["plan", "run", "resume", "tick", "shift", "report", "status", "doctor", "demo"]) {
+    for (const command of ["plan", "run", "resume", "tick", "shift", "report", "status", "doctor", "demo", "dashboard"]) {
       expect(text).toContain(` ${command}`);
     }
   });
