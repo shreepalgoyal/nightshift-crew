@@ -107,6 +107,8 @@ Run once on the hardened crew (`d5bcc64`), evidence copied to [`../runs/2026-12-
 
 ## Result of the README offline run from a fresh clone
 
-Cloned `https://github.com/shreepalgoyal/nightshift-crew` at `d5bcc64` into a new folder and followed the README section only: `npm install` took 2 s, the kill landed after 7 s, the restart took 2 s, **9 s total**. Output: `RESUME skipped 1 finished issue(s), continuing with 2 pending`, `issue.resume` for `mock-issue-2` at superstep 2 `next:["fix"]`, report **2 fixed, 1 needs attention**.
+Re-run on 21 Dec 2026 from a fresh clone of `main` at `99ceb09` (after all four post-run hardening commits): `npm install` took 1.3 s, the kill landed after 5.3 s, the restart took 1.9 s, **~7.2 s total** for the kill/restart script. Output: `RESUME skipped 1 finished issue(s), continuing with 2 pending`, `issue.resume` for `mock-issue-2` at superstep 2 `completed:["issue","branch","characterize"]`, `next:["fix"]`, report **2 fixed, 1 needs attention**, 3 results and one result per issue.
+
+The first fresh-clone run (at `d5bcc64` on 21 Dec) took **9 s total**: `npm install` 2 s, kill after 7 s, restart 2 s. Output: `RESUME skipped 1 finished issue(s), continuing with 2 pending`, `issue.resume` for `mock-issue-2` at superstep 2 `next:["fix"]`, report **2 fixed, 1 needs attention**.
 
 The first attempt found a README bug: `npx tsx` left the child running when `kill -9 <pid>` hit the npx wrapper, so the restart hit the lock. The README now uses `node --import tsx` so `$!` is the CLI process and has the copy-paste script; the script itself was not changed.
