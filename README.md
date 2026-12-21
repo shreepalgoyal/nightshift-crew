@@ -27,11 +27,15 @@ Built for the **[Night Shift hackathon](https://www.wemakedevs.org/hackathons/ni
 
 **The best demo is PR #10.** SonarQube's gate passed and the `S107` rule was gone, but the Reviewer refused the fix: *"arguments[7] hack games the rule; refactor to an options object instead of hiding the 8th parameter."* The scanner was satisfied; the reviewer was not. That is the proof the crew is not a gate-chaser.
 
-**PR #5 is an honest bug story, not a hidden failure.** The Reviewer said it saw only characterization tests. It was right about its input: the review tool cut the combined diff at 12,000 characters with tests first, and the 15.8 KB test diff filled the budget, so the 15.5 KB fix never reached the model. The fix branch has both commits and passes tests and gate. The review input now puts the fix first under a 32,000-character budget and lists changed files at the top (`composeReviewDiff`); re-rendered against the real commits, PR #5's input is 31,489 characters and contains both diffs. Every other approval did see the production hunks; the full 12-call audit is in [`runs/2026-12-21/README.md`](./runs/2026-12-21/README.md).
+**PR #5 is an honest bug story, not a hidden failure.** The Reviewer said it saw only characterization tests. It was right about its input: the review tool cut the combined diff at 12,000 characters with tests first, and the 15.8 KB test diff filled the budget, so the 15.5 KB fix never reached the model. The fix branch has both commits and passes tests and gate. The review input now puts the fix first under a 32,000-character budget and lists changed files at the top (`composeReviewDiff`); re-rendered against the real commits, PR #5's input is 31,489 characters and contains both diffs.
+
+**The six approvals were based on the fix, not on a truncated input.** For each ready PR the Reviewer's input was untruncated and contained the production hunks in `src/tgen-generator.js` (total input chars / fix-diff chars): #3 `sfi` 10,917 / 1,482 · #4 `sfB` 10,869 / 4,755 · #6 `sfh` 3,670 / 1,009 · #7 `sfg` 2,330 / 972 · #8 `sff` 1,750 / 617 · #9 `sfe` 1,679 / 622. The other six calls in the 12-call audit: PR #5 `sef` (12,000, tests only, rejected), PR #10 `sey` (538, fix seen, rejected on the code), `sea` (6,605, fix seen), `seg` (12,000, production-only diff truncated, no PR because the coverage guard blocked it), `seq` (2,379, fix seen), `seE` (1,029, fix seen). Full audit: [`runs/2026-12-21/README.md`](./runs/2026-12-21/README.md).
 
 **Two of the four no-PR runs were the same self-inflicted detour.** `sea` and `seq` both found no local Prettier and ran `npx prettier`, which downloaded an unpinned version from the network; `seq` spent 15 minutes on formatting and was cancelled when a temp-file cleanup was refused — after it had already written the fix. Tirion is now told not to run formatters, linters or `npx` and runs with `npm_config_offline=true`; a committed diff is verified even when Tirion exits non-zero. `seg` and `seE` were blocked by the coverage guard because tests did not exercise the changed lines.
 
-**Defects the live run exposed in the crew itself** are fixed in the commits after the run: normal within-shift tick skips were labelled "Resumed from a previous run"; a stored Tirion outcome rendered as `([object Object])`; the report timeline showed only the last 14 lines instead of the 12 work ticks; failed slots were never refilled (`NIGHTSHIFT_MAX_ATTEMPTS` backfill now). The original `MORNING_REPORT.md` is kept unedited; [`MORNING_REPORT.regenerated.md`](./runs/2026-12-21/MORNING_REPORT.regenerated.md) is the same data through the fixed renderer.
+**Defects the live run exposed in the crew itself** are fixed after the run: normal within-shift tick skips were labelled "Resumed from a previous run"; a stored Tirion outcome rendered as `([object Object])`; the report timeline showed only the last 14 lines instead of the 12 work ticks; failed slots were never refilled (`NIGHTSHIFT_MAX_ATTEMPTS` backfill now). The original `MORNING_REPORT.md` is kept unedited; [`MORNING_REPORT.regenerated.md`](./runs/2026-12-21/MORNING_REPORT.regenerated.md) is the same data through the fixed renderer.
+
+**Which code produced this log.** The shift started from commit **`03a474a`** (`log served model routes and tick time`, 21 Dec 00:31 IST, 161 tests). `d4d0181` (00:33 IST) only recorded the start time in `README.md` and `docs/OVERNIGHT_RUN.md` while the shift was already running; it changed no code. The one later commit that changes runtime behaviour is **`34c47de`** (`fix review input, slot backfill and report wording`, 11:24 IST): fix-first 32k Reviewer input, keeping and verifying a committed diff when Tirion exits non-zero, npm-offline/prompt guard against Prettier detours, failed-slot backfill, within-shift vs crash-resume report wording, compact work-tick timeline, readable Tirion outcomes. `e6eee13` only adds the unedited evidence and docs. A judge cloning `main` therefore runs the hardened crew, not the exact launch commit; the raw log and checkpoints in `runs/2026-12-21*` were written by `03a474a` and are unedited. `git checkout 03a474a` reproduces the launch version.
 
 **Disclosures.** The Mac ran on battery for part of the night, and the GitHub and OpenRouter dashboards were checked read-only during the run. Neither touched the agents, their inputs or their state, and nothing under `runs/` or `.omega/` from that night was edited. The shift was not killed or restarted; the pull-the-plug test is a separate short run — see [`docs/PLUG_TEST.md`](./docs/PLUG_TEST.md).
 
@@ -126,19 +130,31 @@ This is the part the crew was designed around. A kill at any point is safe:
 | Locks honour only a live PID within the stale window; a crashed process's lock is reclaimed | `acquireLock` in `src/night.ts` |
 | Run log is append-only JSONL (`runs/<UTC day>.jsonl`) with a timestamp on every event | `src/logger.ts` |
 
-**Try it offline in ~30 seconds** (no keys, no network):
+**Try the pull-the-plug test offline in ~15–20 seconds** (no keys, no network; fresh clone worked in 5s after `npm install`):
 
 ```bash
 npm install
-# terminal 1: run the demo slowly so you can kill it mid-issue
-NIGHTSHIFT_DEMO_STEP_MS=800 npx tsx src/cli.ts demo --root .demo
-# wait until .demo/.omega/nights/<today>/checkpoints/mock-issue-1.json shows next: ["verify"], then:
-kill -9 <pid>          # or Ctrl-\ / Activity Monitor → Force Quit
-# terminal 2: restart
-npx tsx src/cli.ts demo --root .demo
+rm -rf .demo-plug .demo-plug-1.out .demo-plug-2.out
+
+# 1. Start slowly so there is time to kill mid-issue. Use `node --import tsx` (not `npx tsx`)
+#    so $! is the real CLI process; killing an npx wrapper leaves the child running.
+NIGHTSHIFT_DEMO_STEP_MS=900 node --import tsx src/cli.ts demo --root .demo-plug --date 2026-12-22 > .demo-plug-1.out 2>&1 &
+PID=$!
+
+# 2. Wait until issue 1 is finished and issue 2 has a checkpoint, then pull the plug.
+while ! { [ -f .demo-plug/.omega/nights/2026-12-22/results/mock-issue-1.json ] && [ -f .demo-plug/.omega/nights/2026-12-22/checkpoints/mock-issue-2.json ]; }; do sleep 0.2; done
+sleep 1
+kill -9 $PID
+wait $PID 2>/dev/null || true
+echo "killed pid $PID"
+tail -n 1 .demo-plug/runs/2026-12-22.jsonl | cut -c1-200
+
+# 3. Restart. Finished issue 1 is skipped; in-flight issue 2 resumes from its checkpoint.
+NIGHTSHIFT_DEMO_STEP_MS=100 node --import tsx src/cli.ts demo --root .demo-plug --date 2026-12-22 > .demo-plug-2.out 2>&1
+grep -E "RESUME|issue.resume|tick skipped" .demo-plug-2.out .demo-plug/runs/2026-12-22.jsonl | cut -c1-260
 ```
 
-The second run logs `issue.resume` with the superstep and `next: ["verify"]`, finishes only the remaining steps for issue 1, continues with issues 2 and 3, and writes `.demo/MORNING_REPORT.md` with the resume line in the timeline. The automated version of this test lives in [`src/plug.test.ts`](./src/plug.test.ts): it spawns the real CLI, sends `SIGKILL` after the commit checkpoint, restarts, and asserts from the run log that earlier nodes were not re-run and that every issue has exactly one result.
+Expected: the second run prints `RESUME mock-issue-2 from superstep …`, the report timeline says `RESUME skipped 1 finished issue(s), continuing with 2 pending`, and `.demo-plug/MORNING_REPORT.md` still has **2 fixed, 1 needs attention** with one result per issue. Finished steps do not repeat; the in-flight step reruns from its last checkpoint and is idempotent (no duplicate commit, branch or PR). The automated version lives in [`src/plug.test.ts`](./src/plug.test.ts): it spawns the real CLI, sends `SIGKILL` after the commit checkpoint, restarts, and asserts from the run log that earlier nodes were not re-run and that every issue has exactly one result. A live 2-issue variant is in [`docs/PLUG_TEST.md`](./docs/PLUG_TEST.md).
 
 ---
 
@@ -209,7 +225,7 @@ If the machine is not trustworthy for six hours (battery, sleep, Wi-Fi), move th
 
 The worker clone commits only code fixes: `runs/`, `.omega/`, `.demo/`, `MORNING_REPORT.md`, `nightly.schedule.json`, `coverage/` and `dist/` are excluded from every fix commit by git pathspecs, so PRs contain only the fix. Copy `runs/*.jsonl` and `MORNING_REPORT.md` back into the main repo and commit them as evidence.
 
-**Kill and restart for real:** `kill -9 <shift pid>` (or close the terminal). Then `npx tsx src/cli.ts shift --hours 6` again in the same clone — the in-flight night keeps its `activeDate`, unfinished issues resume from their last checkpointed step, and finished issues are never redone.
+**Kill and restart for real:** `kill -9 <shift pid>` (or close the terminal; use `node --import tsx` rather than `npx tsx` so you kill the actual CLI process). Then `npx tsx src/cli.ts shift --hours 6` again in the same clone — the in-flight night keeps its `activeDate`, unfinished issues resume from their last checkpointed step, and finished issues are never redone. Finished steps do not repeat; the in-flight step reruns from its last checkpoint and is idempotent.
 
 ---
 

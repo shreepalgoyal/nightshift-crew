@@ -1,6 +1,6 @@
 # Pull-the-plug test (demo script)
 
-Two ways to show that a `kill -9` mid-fix loses nothing. Both are safe to run after the submitted overnight run and neither touches `runs/2026-12-21*` or `.omega/nights/2026-12-21/`.
+Two ways to show that a `kill -9` mid-fix loses no finished work. Both are safe to run after the submitted overnight run and neither touches `runs/2026-12-21*` or `.omega/nights/2026-12-21/`. Finished steps do not repeat; the in-flight step reruns from its last checkpoint and is idempotent, so say "finished steps don't repeat", not "nothing repeats".
 
 ## Option A — offline, deterministic (~20 seconds, no keys)
 
